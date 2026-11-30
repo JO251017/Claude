@@ -227,9 +227,9 @@
   function allRecipes() { return RECIPES.concat(S.candidates); }
   function dislikes() { return S.restrictions.filter(function (r) { return r.kind === 'dislike' && r.active !== false; }); }
   function usable(x) { return x.ev.state === 'ok' || x.ev.state === 'check'; }
-  function rankAll() {
+  function rankAll(slot) {
     var c = ctx(), evals = evalLots(), lots = activeLots(), recent = recentMealNames(3), dl = dislikes();
-    return allRecipes().map(function (rc) {
+    return allRecipes().filter(function (rc) { return !slot || !rc.slot || rc.slot === slot; }).map(function (rc) {
       var ev = R.evaluateRecipe(rc, lots, evals, c), score = ev.soonCount * 3;
       ev.ingredients.forEach(function (i) { if (i.lot && evals[i.lot.id] && evals[i.lot.id].days != null && evals[i.lot.id].days <= 5) score += 1; });
       if (recent.indexOf(rc.name) >= 0) score -= 5;
@@ -331,10 +331,10 @@
     var day = S.plan[c.today] || {};
     SLOTS.forEach(function (sl) { screen.appendChild(slotCard(c.today, sl, day[sl])); });
 
-    var ranked = rankAll(), oks = ranked.filter(usable);
     var emptySlot = SLOTS.filter(function (sl) { return !day[sl]; })[0];
+    var ranked = rankAll(emptySlot), oks = ranked.filter(usable);
     if (emptySlot) {
-      screen.appendChild(h('h2', null, '추천 후보'));
+      screen.appendChild(h('h2', null, '추천 후보 · ' + emptySlot + ' (' + R.MEAL_PLAN.slots[emptySlot].label + ')'));
       if (!oks.length) {
         var holdN = ranked.filter(function (x) { return x.ev.state === 'hold'; }).length;
         screen.appendChild(h('div', { class: 'card' }, h('p', null, '지금 바로 추천할 수 있는 메뉴가 없어요.'),
@@ -375,7 +375,8 @@
   // ---------------- 메뉴 선택·승인 ----------------
   function pickMenu(date, slot) {
     openSheet(fmtDate(date) + ' ' + slot, function (b, s) {
-      var ranked = rankAll();
+      var ranked = rankAll(slot);
+      b.appendChild(h('p', { class: 'small muted' }, slot + ': ' + R.MEAL_PLAN.slots[slot].rule + ' · 한 끼 ' + R.MEAL_PLAN.min + '~' + R.MEAL_PLAN.max + R.MEAL_PLAN.unit));
       var oks = ranked.filter(usable);
       var holds = ranked.filter(function (x) { return x.ev.state === 'hold'; });
       var miss = ranked.filter(function (x) { return x.ev.state === 'missing'; });
@@ -648,7 +649,7 @@
 
   function promptSheet() {
     openSheet('외부 AI에 보낼 요청문', function (b, s) {
-      var count = 5, mins = 30;
+      var count = 5, mins = 30, pslot = (SLOTS.filter(function (sl) { return !(S.plan[today()] || {})[sl]; })[0]) || '점심';
       var out = h('textarea', { readonly: true, rows: '12', 'aria-label': '요청문' });
       var info = h('p', { class: 'small muted' });
       function build() {
@@ -656,17 +657,19 @@
         var oks = activeLots().filter(function (l) { return evals[l.id].state === 'ok' || evals[l.id].state === 'check'; });
         if (!oks.length) { out.value = ''; info.textContent = '사용 가능한 재료가 없어요. 재고의 "확인 필요" 항목을 먼저 처리하세요.'; return; }
         var map = {}, allowed = oks.map(function (l, i) { var code = 'I' + (i + 1); map[code] = l.id; return { code: code, name: l.name + (l.size ? ' ' + l.size : ''), qty: Math.round(l.qty * 10) / 10, unit: l.unit, location: LOC[l.location], days: evals[l.id].days }; });
-        out.value = R.buildRecipePrompt({ ageMonths: c.ageMonths == null ? '?' : c.ageMonths, textureLabel: TEXTURES[S.child.texture] || '보호자 미설정', allowed: allowed, triedNames: S.tried.filter(function (t) { return t.status !== 'reaction'; }).map(function (t) { return t.name; }), recent: recentMealNames(7), count: count, maxMinutes: mins, sizeHint: R.sizeHintFor(c.ageMonths) });
-        S.lastPrompt = { at: new Date().toISOString(), codes: map }; save();
+        out.value = R.buildRecipePrompt({ ageMonths: c.ageMonths == null ? '?' : c.ageMonths, textureLabel: TEXTURES[S.child.texture] || '보호자 미설정', allowed: allowed, triedNames: S.tried.filter(function (t) { return t.status !== 'reaction'; }).map(function (t) { return t.name; }), recent: recentMealNames(7), count: count, maxMinutes: mins, slot: pslot, sizeHint: R.sizeHintFor(c.ageMonths) });
+        S.lastPrompt = { at: new Date().toISOString(), codes: map, slot: pslot }; save();
         info.textContent = '재료 ' + oks.length + '가지. 아이 이름·생년월일·알레르기 정보는 포함하지 않았어요.';
       }
-      var cc = h('div', { class: 'chips' }), mc = h('div', { class: 'chips' });
+      var cc = h('div', { class: 'chips' }), mc = h('div', { class: 'chips' }), sc = h('div', { class: 'chips' });
       function drawOpts() {
-        cc.textContent = ''; mc.textContent = '';
+        cc.textContent = ''; mc.textContent = ''; sc.textContent = '';
+        SLOTS.forEach(function (sl) { sc.appendChild(chip(sl + ' · ' + R.MEAL_PLAN.slots[sl].label, pslot === sl, function () { pslot = sl; drawOpts(); build(); })); });
         [3, 5, 7].forEach(function (n) { cc.appendChild(chip(n + '개', count === n, function () { count = n; drawOpts(); build(); })); });
         [20, 30, 45].forEach(function (n) { mc.appendChild(chip(n + '분 이내', mins === n, function () { mins = n; drawOpts(); build(); })); });
       }
       drawOpts();
+      b.appendChild(h('div', { class: 'field' }, h('div', { class: 'label' }, '끼니 (한 끼 ' + R.MEAL_PLAN.min + '~' + R.MEAL_PLAN.max + R.MEAL_PLAN.unit + ')'), sc));
       b.appendChild(h('div', { class: 'field' }, h('div', { class: 'label' }, '메뉴 개수'), cc));
       b.appendChild(h('div', { class: 'field' }, h('div', { class: 'label' }, '조리 시간'), mc));
       b.appendChild(info); b.appendChild(out);
@@ -695,7 +698,7 @@
         }
         var c = ctx(), evals = evalLots(), lots = activeLots(), good = [], rejected = parsed.rejected.map(function (r) { return { name: r.name, why: r.why }; });
         parsed.menus.forEach(function (m) {
-          var rc = { id: 'c-' + uid(), name: m.name, minutes: m.minutes, ingredients: m.ingredients, steps: m.steps, source: 'ai-paste' };
+          var rc = { id: 'c-' + uid(), name: m.name, minutes: m.minutes, ingredients: m.ingredients, steps: m.steps, source: 'ai-paste', slot: (S.lastPrompt && S.lastPrompt.slot) || '', totalG: m.totalG, dishes: m.dishes };
           var ev = R.evaluateRecipe(rc, lots, evals, c);
           if (ev.state === 'exclude') rejected.push({ name: m.name, why: ev.reasons.map(function (r) { return r.text; }) });
           else good.push({ rc: rc, ev: ev });

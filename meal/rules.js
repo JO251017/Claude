@@ -360,6 +360,35 @@
     });
   }
 
+  // ---------- 끼니 구성(보호자 설정) ----------
+  // 공식 수치가 아니라 보호자가 정한 식단 틀이다. 한 끼 분량은 g으로 가정한다.
+  var MEAL_PLAN = {
+    min: 200, max: 220, unit: 'g',
+    slots: {
+      '아침': { label: '오트밀', rule: '오트밀 한 그릇' },
+      '점심': { label: '식판식', rule: '밥 + 국 + 고기(소고기·돼지고기·생선 중 하나) + 야채', roles: ['밥', '국', '고기', '야채'] },
+      '저녁': { label: '한 그릇 요리', rule: '한 그릇으로 완결되는 요리(밥·고기·야채가 한 그릇에)' }
+    }
+  };
+  var PROTEIN_RE = /소고기|쇠고기|한우|돼지|생선|대구|명태|가자미|연어|조기|흰살/;
+  function slotFit(recipe) {
+    var out = [], sl = recipe.slot && MEAL_PLAN.slots[recipe.slot];
+    if (!sl) return out;
+    var names = (recipe.ingredients || []).map(function (i) { return i.label; }).join(' ') + ' ' + (recipe.name || '');
+    if (recipe.slot === '아침' && !/오트밀|귀리/.test(names)) out.push({ level: 'missing', code: 'slot-oat', text: '아침은 오트밀 메뉴만 추천해요' });
+    if (recipe.slot === '점심') {
+      var roles = (recipe.dishes || []).map(function (d) { return d.role; });
+      var lack = sl.roles.filter(function (r) { return roles.indexOf(r) < 0; });
+      if (lack.length) out.push({ level: 'missing', code: 'slot-roles', text: '점심은 밥·국·고기·야채가 모두 있어야 해요 (빠짐: ' + lack.join(', ') + ')' });
+      var meat = (recipe.dishes || []).filter(function (d) { return d.role === '고기'; }).map(function (d) { return d.name; }).join(' ') + ' ' + names;
+      if (!PROTEIN_RE.test(meat)) out.push({ level: 'missing', code: 'slot-protein', text: '점심 고기는 소고기·돼지고기·생선 중에서만 써요' });
+    }
+    var g = Number(recipe.totalG);
+    if (!(g > 0)) { if (recipe.source === 'ai-paste') out.push({ level: 'check', code: 'amount-unknown', text: '한 끼 분량(' + MEAL_PLAN.min + '~' + MEAL_PLAN.max + MEAL_PLAN.unit + ')이 적혀 있지 않아요 — 승인할 때 확인하세요' }); }
+    else if (g < MEAL_PLAN.min || g > MEAL_PLAN.max) out.push({ level: 'check', code: 'amount', text: '한 끼 분량 ' + g + MEAL_PLAN.unit + ' — 목표 ' + MEAL_PLAN.min + '~' + MEAL_PLAN.max + MEAL_PLAN.unit + '를 벗어나요' });
+    return out;
+  }
+
   function evaluateRecipe(recipe, lots, evals, ctx) {
     var res = { state: 'ok', reasons: [], ingredients: [], soonCount: 0, newFoods: [], checkItems: [] };
     function add(level, code, text, src) {
@@ -410,6 +439,7 @@
     });
     scanRecipeText([recipe.name, (recipe.steps || []).join(' '), (recipe.ingredients || []).map(function (i) { return i.amount || ''; }).join(' ')].join(' '), ctx)
       .forEach(function (r) { add(r.level, r.code, r.text, r.src); });
+    slotFit(recipe).forEach(function (r) { add(r.level, r.code, r.text, null); });
     var observing = (ctx.tried || []).filter(function (t) { return t.status === 'observing' && t.observeUntil && t.observeUntil >= ctx.today; });
     if (res.newFoods.length >= 2) add('hold', 'new-multi', '새 식품이 2가지 이상(' + res.newFoods.join(', ') + ') — 한 번에 한 가지씩', 'kdcaWeaning');
     if (observing.length && res.newFoods.length) {
@@ -500,6 +530,14 @@
     L.push('- 아기 월령: ' + opts.ageMonths + '개월');
     L.push('- 현재 질감(보호자 설정): ' + opts.textureLabel);
     L.push('- 메뉴 ' + opts.count + '개를 제안하세요. 조리 시간은 ' + opts.maxMinutes + '분 이내.');
+    var sl = opts.slot && MEAL_PLAN.slots[opts.slot];
+    if (sl) {
+      L.push('- 끼니: ' + opts.slot + ' — ' + sl.label + ' (' + sl.rule + ')');
+      L.push('- 한 끼 총 분량은 ' + MEAL_PLAN.min + '~' + MEAL_PLAN.max + MEAL_PLAN.unit + '. 재료 amount는 g 단위 숫자로 쓰고 totalG에 합계를 적으세요.');
+      if (opts.slot === '점심') L.push('- 점심은 dishes에 밥·국·고기·야채 네 가지를 각각 적으세요(role: 밥|국|고기|야채). 고기는 소고기·돼지고기·생선 중 하나만 쓰세요.');
+      if (opts.slot === '아침') L.push('- 아침은 오트밀을 기본으로 하세요(오트밀이 [허용 재료]에 있을 때만).');
+      if (opts.slot === '저녁') L.push('- 저녁은 한 그릇에 담기는 요리로 제안하세요.');
+    }
     L.push('- 아래 [허용 재료] 목록의 재료만 사용하세요. 목록에 없는 재료, 소금·설탕·간장·꿀 등 조미료·양념·기름은 쓰지 마세요.');
     L.push('- 소비기한이 임박한 재료(표시)를 우선 사용하세요.');
     L.push('- [먹어본 식품]에 없는 재료는 새 식품입니다. 한 메뉴에 새 식품이 2가지 이상 들어가지 않게 하세요.');
@@ -518,7 +556,8 @@
     L.push('[최근 먹은 메뉴] ' + (opts.recent.length ? opts.recent.join(', ') : '(없음)'));
     L.push('');
     L.push('[답변 형식] 설명 없이 아래 JSON 하나만 출력하세요. ingredients의 id는 반드시 [허용 재료]의 코드(I1, I2 …)만 쓰세요.');
-    L.push('{"menus":[{"name":"메뉴 이름","minutes":20,"ingredients":[{"id":"I1","amount":"1/4모"}],"steps":["1단계 설명","2단계 설명"]}]}');
+    if (sl) L.push('{"menus":[{"name":"메뉴 이름","minutes":20,"totalG":210,"dishes":[{"role":"밥","name":"진밥","g":70}],"ingredients":[{"id":"I1","amount":"40g"}],"steps":["1단계 설명","2단계 설명"]}]}');
+    else L.push('{"menus":[{"name":"메뉴 이름","minutes":20,"ingredients":[{"id":"I1","amount":"1/4모"}],"steps":["1단계 설명","2단계 설명"]}]}');
     return L.join('\n');
   }
 
@@ -555,7 +594,9 @@
         name: name.slice(0, 40),
         minutes: Math.max(1, Math.min(180, Number(m.minutes) || 20)),
         ingredients: ings,
-        steps: m.steps.map(function (s) { return String(s).slice(0, 200); }).slice(0, 15)
+        steps: m.steps.map(function (s) { return String(s).slice(0, 200); }).slice(0, 15),
+        totalG: Number(m.totalG) > 0 ? Math.round(Number(m.totalG)) : 0,
+        dishes: Array.isArray(m.dishes) ? m.dishes.slice(0, 8).map(function (d) { return { role: String((d && d.role) || '').slice(0, 6), name: String((d && d.name) || '').slice(0, 30), g: Number(d && d.g) || 0 }; }) : []
       });
     });
     return { ok: true, menus: menus, rejected: rejected };
@@ -712,7 +753,7 @@
   var api = {
     RULESET: RULESET, SRC: SRC, RULES: RULES, ALLERGENS: ALLERGENS, ALLERGEN_BY_KEY: ALLERGEN_BY_KEY,
     KIND_LABEL: KIND_LABEL, SEASONING: SEASONING, CHOKE: CHOKE, FRESH_SINGLE: FRESH_SINGLE,
-    ymd: ymd, parseYmd: parseYmd, daysBetween: daysBetween, addDays: addDays, ageMonths: ageMonths,
+    MEAL_PLAN: MEAL_PLAN, slotFit: slotFit, ymd: ymd, parseYmd: parseYmd, daysBetween: daysBetween, addDays: addDays, ageMonths: ageMonths,
     normalizeName: normalizeName, detectAllergens: detectAllergens, checkText: checkText, scanRecipeText: scanRecipeText,
     evaluateLot: evaluateLot, estimateShelf: estimateShelf, parseLooseDate: parseLooseDate, isProduce: isProduce, recordShelf: recordShelf, learnedShelf: learnedShelf, detectStore: detectStore, SHELF: SHELF, evaluateRecipe: evaluateRecipe, effectiveExpiry: effectiveExpiry, foodTried: foodTried,
     scrubPII: scrubPII, parseOrderText: parseOrderText, guessProcessed: guessProcessed,

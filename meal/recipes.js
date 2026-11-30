@@ -4,7 +4,7 @@
   'use strict';
   var HEAT = '고기·달걀은 속까지 충분히 익힌다(육류는 중심온도 75℃에서 1분 이상).';
   var RECIPES = [
-    { id: 'r-tofu-rice', name: '두부 채소 진밥', minutes: 20,
+    { id: 'r-tofu-rice', slot: '저녁', name: '두부 채소 진밥', minutes: 20,
       ingredients: [
         { label: '쌀·밥', match: ['쌀', '밥'], amount: '한 끼 분량' },
         { label: '두부', match: ['두부'], amount: '1/4모' },
@@ -15,7 +15,7 @@
         '두부는 끓는 물에 데친 뒤 으깬다.',
         '재료를 모두 섞어 한소끔 끓인다.',
         '아이의 현재 질감 설정에 맞게 크기와 무르기를 조절하고, 한 김 식힌 뒤 온도를 확인한다.'] },
-    { id: 'r-beef-zucchini', name: '소고기 애호박 진밥', minutes: 25,
+    { id: 'r-beef-zucchini', slot: '저녁', name: '소고기 애호박 진밥', minutes: 25,
       ingredients: [
         { label: '쌀·밥', match: ['쌀', '밥'], amount: '한 끼 분량' },
         { label: '소고기', match: ['소고기', '쇠고기'], amount: '20g' },
@@ -24,7 +24,7 @@
         '쌀이나 밥에 물을 붓고 끓이다가 소고기와 잘게 썬 애호박을 넣는다.',
         '재료가 완전히 무를 때까지 끓인다. ' + HEAT,
         '아이의 현재 질감 설정에 맞게 조절하고, 식혀서 온도를 확인한다.'] },
-    { id: 'r-chicken-potato', name: '닭고기 감자 수프', minutes: 25,
+    { id: 'r-chicken-potato', slot: '저녁', name: '닭고기 감자 수프', minutes: 25,
       ingredients: [
         { label: '닭고기', match: ['닭고기', '닭가슴살'], amount: '20g' },
         { label: '감자', match: ['감자'], amount: '1/3개' },
@@ -55,14 +55,14 @@
       steps: ['브로콜리를 푹 삶아 잘게 다진다.',
         '두부를 끓는 물에 데쳐 으깬다.',
         '두 재료를 섞고 현재 질감 설정에 맞게 크기를 조절한다.'] },
-    { id: 'r-oat-banana', name: '오트밀 바나나 죽', minutes: 10,
+    { id: 'r-oat-banana', slot: '아침', name: '오트밀 바나나 죽', minutes: 10,
       ingredients: [
         { label: '오트밀', match: ['오트밀', '귀리'], amount: '2큰술' },
         { label: '바나나', match: ['바나나'], amount: '1/2개' }],
       steps: ['오트밀에 물을 붓고 부드럽게 퍼질 때까지 끓인다.',
         '바나나를 으깨 넣고 한 번 더 저어 섞는다.',
         '아이의 현재 질감 설정에 맞게 농도를 조절하고 식혀서 온도를 확인한다.'] },
-    { id: 'r-pumpkin-beef', name: '단호박 소고기 죽', minutes: 30,
+    { id: 'r-pumpkin-beef', slot: '저녁', name: '단호박 소고기 죽', minutes: 30,
       ingredients: [
         { label: '쌀·밥', match: ['쌀', '밥'], amount: '한 끼 분량' },
         { label: '단호박', match: ['단호박'], amount: '3cm' },

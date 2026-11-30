@@ -302,3 +302,26 @@ function t2() {
   assert.deepStrictEqual(R.recordShelf({}, v({ purchaseDate: '2026-11-10', expiry: '2026-11-01' })), {});
   console.log('ok - 내 기록 기반 추정: 3회 이상·가장 짧은 값, 이름 정규화, 끄기·직접 입력 우선');
 })();
+
+// ---- 끼니 구성: 아침 오트밀 / 점심 식판식 / 저녁 한 그릇, 한 끼 200~220g ----
+(function () {
+  const L = (name, id) => lot({ id, name });
+  const lots = [L('오트밀', 'o'), L('소고기 큐브', 'b'), L('쌀 밥', 'r'), L('애호박 큐브', 'z'), L('닭고기', 'c')];
+  const ev = Object.fromEntries(lots.map(l => [l.id, R.evaluateLot(l, base)]));
+  const ing = (label) => ({ label, match: [label] });
+  const run = (rc) => R.evaluateRecipe(Object.assign({ name: 'x', steps: ['익힌다'], source: 'ai-paste' }, rc), lots, ev, Object.assign({}, base, { tried: ['쌀', '소고기', '애호박', '오트밀', '닭고기'].map(n => ({ name: n, status: 'tried' })) }));
+  const lunch = (o) => run(Object.assign({ slot: '점심', totalG: 210, ingredients: [ing('쌀'), ing('소고기'), ing('애호박')], dishes: [{ role: '밥', name: '진밥' }, { role: '국', name: '맑은 국' }, { role: '고기', name: '소고기 다짐' }, { role: '야채', name: '애호박' }] }, o));
+  t('점심 식판식: 밥·국·고기·야채 + 소고기 + 210g은 통과', () => assert.strictEqual(lunch().state, 'ok'));
+  t('점심: 국이 빠지면 추천에서 제외', () => { const e = lunch({ dishes: [{ role: '밥' }, { role: '고기', name: '소고기' }, { role: '야채' }] }); assert.strictEqual(e.state, 'missing'); assert(e.reasons.some(r => r.code === 'slot-roles')); });
+  t('점심: 닭고기는 허용 고기(소·돼지·생선)가 아님', () => { const e = lunch({ ingredients: [ing('쌀'), ing('닭고기')], dishes: [{ role: '밥' }, { role: '국' }, { role: '고기', name: '닭고기' }, { role: '야채', name: '애호박' }] }); assert(e.reasons.some(r => r.code === 'slot-protein')); });
+  t('분량 200~220g 밖이면 승인 때 확인, 경계값은 통과', () => { assert.strictEqual(lunch({ totalG: 150 }).state, 'check'); assert.strictEqual(lunch({ totalG: 200 }).state, 'ok'); assert.strictEqual(lunch({ totalG: 220 }).state, 'ok'); assert.strictEqual(lunch({ totalG: 221 }).state, 'check'); });
+  t('AI 레시피는 분량이 없으면 확인, 샘플 레시피는 묻지 않음', () => { assert(lunch({ totalG: 0 }).reasons.some(r => r.code === 'amount-unknown')); assert(!lunch({ totalG: 0, source: 'sample' }).reasons.some(r => r.code === 'amount-unknown')); });
+  t('아침은 오트밀 메뉴만', () => { assert.strictEqual(run({ slot: '아침', totalG: 210, ingredients: [ing('오트밀')] }).state, 'ok'); assert.strictEqual(run({ slot: '아침', totalG: 210, ingredients: [ing('쌀')] }).state, 'missing'); });
+  t('저녁 한 그릇은 구성 제한 없이 분량만 확인', () => assert.strictEqual(run({ slot: '저녁', totalG: 210, ingredients: [ing('쌀'), ing('소고기')] }).state, 'ok'));
+  t('요청문에 끼니 조건·분량·점심 구성이 들어감', () => {
+    const p = R.buildRecipePrompt({ ageMonths: 13, textureLabel: '다진', allowed: [{ code: 'I1', name: '소고기 큐브', qty: 5, unit: '개', location: '냉동', days: 10 }], triedNames: [], recent: [], count: 3, maxMinutes: 30, slot: '점심' });
+    assert(/200~220g/.test(p) && /밥·국·고기·야채/.test(p) && /소고기·돼지고기·생선/.test(p) && /totalG/.test(p));
+    assert(!/totalG/.test(R.buildRecipePrompt({ ageMonths: 13, textureLabel: '', allowed: [], triedNames: [], recent: [], count: 1, maxMinutes: 20 })));
+  });
+  t('답변 파싱: totalG·dishes 보존', () => { const r = R.parseAiAnswer(JSON.stringify({ menus: [{ name: 'a', ingredients: [{ id: 'I1', amount: '40g' }], steps: ['s'], totalG: 212.4, dishes: [{ role: '밥', name: '진밥', g: 70 }] }] }), { I1: { id: 'x', name: '소고기' } }); assert.strictEqual(r.menus[0].totalG, 212); assert.strictEqual(r.menus[0].dishes[0].role, '밥'); });
+})();
