@@ -405,14 +405,25 @@
     '점심': [{ role: '밥', cat: 'grain', not: /오트밀|귀리/, share: 0.35 }, { role: '국', cat: 'soup', share: 0.25 }, { role: '고기', cat: 'meat', only: PROTEIN_RE, share: 0.2 }, { role: '야채', cat: 'veg', share: 0.2 }],
     '저녁': [{ role: '밥', cat: 'grain', not: /오트밀|귀리/, share: 0.4 }, { role: '고기', cat: 'meat', share: 0.3 }, { role: '야채', cat: 'veg', share: 0.3 }]
   };
-  function composeMenus(slot, lots, evals, opts) {
-    var o = opts || {}, roles = COMPOSE[slot], target = (MEAL_PLAN.min + MEAL_PLAN.max) / 2;
-    if (!roles) return [];
+  function poolsFor(slot, lots, evals) {
+    var roles = COMPOSE[slot] || [];
     var usable = lots.filter(function (l) { var e = evals[l.id]; return e && (e.state === 'ok' || e.state === 'check') && l.cubeG > 0; });
-    var pools = roles.map(function (r) {
+    return roles.map(function (r) {
       return usable.filter(function (l) { return catOf(l) === r.cat && (!r.only || r.only.test(l.name)) && (!r.not || !r.not.test(l.name)); })
         .sort(function (a, b) { var da = evals[a.id].days, db = evals[b.id].days; return (da == null ? 999 : da) - (db == null ? 999 : db); }).slice(0, 3);
     });
+  }
+  // 조합이 안 될 때 비어 있는 역할(예: 고기·생선 큐브 없음)을 알려 준다. 모두 있는데 분량을 못 맞추면 '분량'.
+  var ROLE_TEXT = { '오트밀': '오트밀 큐브', '밥': '밥(곡류) 큐브', '국': '국물·육수 큐브', '고기': '고기·생선 큐브', '야채': '야채 큐브' };
+  function composeGaps(slot, lots, evals) {
+    var roles = COMPOSE[slot] || [], pools = poolsFor(slot, lots, evals), miss = [];
+    roles.forEach(function (r, i) { if (!pools[i].length) miss.push(ROLE_TEXT[r.role] + (slot === '점심' && r.role === '고기' ? '(소·돼지·생선)' : '')); });
+    return miss;
+  }
+  function composeMenus(slot, lots, evals, opts) {
+    var o = opts || {}, roles = COMPOSE[slot], target = (MEAL_PLAN.min + MEAL_PLAN.max) / 2;
+    if (!roles) return [];
+    var pools = poolsFor(slot, lots, evals);
     if (pools.some(function (p) { return !p.length; })) return [];
     var combos = [[]];
     pools.forEach(function (p) { var nx = []; combos.forEach(function (c) { p.forEach(function (l) { nx.push(c.concat([l])); }); }); combos = nx; });
@@ -732,7 +743,7 @@
   var api = {
     RULESET: RULESET, SRC: SRC, RULES: RULES, ALLERGENS: ALLERGENS, ALLERGEN_BY_KEY: ALLERGEN_BY_KEY,
     KIND_LABEL: KIND_LABEL, SEASONING: SEASONING, CHOKE: CHOKE,
-    MEAL_PLAN: MEAL_PLAN, slotFit: slotFit, CATS: CATS, guessCat: guessCat, catOf: catOf, composeMenus: composeMenus, ymd: ymd, parseYmd: parseYmd, daysBetween: daysBetween, addDays: addDays, ageMonths: ageMonths,
+    MEAL_PLAN: MEAL_PLAN, slotFit: slotFit, CATS: CATS, guessCat: guessCat, catOf: catOf, composeMenus: composeMenus, composeGaps: composeGaps, ymd: ymd, parseYmd: parseYmd, daysBetween: daysBetween, addDays: addDays, ageMonths: ageMonths,
     normalizeName: normalizeName, detectAllergens: detectAllergens, checkText: checkText, scanRecipeText: scanRecipeText,
     evaluateLot: evaluateLot, estimateShelf: estimateShelf, parseLooseDate: parseLooseDate, isProduce: isProduce, recordShelf: recordShelf, learnedShelf: learnedShelf, SHELF: SHELF, evaluateRecipe: evaluateRecipe, effectiveExpiry: effectiveExpiry, foodTried: foodTried,
     GUIDE: GUIDE, GUIDE_TOPICS: GUIDE_TOPICS, guideFor: guideFor, sizeHintFor: sizeHintFor, TEXTURE_WORDS: TEXTURE_WORDS,

@@ -318,3 +318,15 @@ function t2() {
   });
   t('조합 메뉴 재료는 lotId로 연결되고 개수를 가짐', () => { const m = R.composeMenus('점심', lots, ev, {})[0]; assert(m.ingredients.every(i => i.lotId && i.count >= 1)); });
 })();
+
+// ---- 부족한 큐브 알림 ----
+(function () {
+  const mk = (id, name, cubeG, qty) => lot({ id, name, cubeG, qty, unit: '개', location: 'freezer', expiry: '2026-12-14', kind: 'base' });
+  const lots = [mk('g1', '진밥 소분', 70, 8), mk('s1', '육수 큐브', 30, 10), mk('v1', '애호박 큐브', 20, 10)];
+  const ev = Object.fromEntries(lots.map(l => [l.id, R.evaluateLot(l, base)]));
+  t('조합이 안 되면 비어 있는 역할을 알려 줌', () => {
+    assert.deepStrictEqual(R.composeGaps('점심', lots, ev), ['고기·생선 큐브(소·돼지·생선)']);
+    assert.deepStrictEqual(R.composeGaps('저녁', lots, ev), ['고기·생선 큐브']);
+    assert.deepStrictEqual(R.composeGaps('아침', lots, ev), ['오트밀 큐브']);
+  });
+})();
