@@ -71,6 +71,16 @@
       url: 'https://www.foodsafetykorea.go.kr/portal/board/boardDetail.do?bbs_no=bbs001&menu_grp=MENU_NEW01&menu_no=3120&ntctxt_no=1094785',
       date: '2023-06-02'
     },
+    mfdsShelf: {
+      org: '식품의약품안전처 식품안전나라', title: '식중독 예방을 위한 권장 온도가 있다면서요? — 식품별 최대 냉장보관(5℃) 시간',
+      url: 'https://www.foodsafetykorea.go.kr/portal/board/boardDetail.do?bbs_no=bbs001&menu_grp=MENU_NEW01&menu_no=3120&ntctxt_no=21793',
+      date: '2014-11-26 (오래된 자료)'
+    },
+    gumiShelf: {
+      org: '구미시 통합건강증진센터(지자체)', title: '안전한 식탁 — 식품별 보관 요령 및 보관기간',
+      url: 'http://www.gumi.go.kr/health/contents.do?mid=0310030000',
+      date: '게시일 확인 필요 · 보관온도 냉장 4℃ 기준'
+    },
     mfdsFridge: {
       org: '식품의약품안전처 식품안전나라', title: '음식점 식중독 예방 — 냉장·냉동 보관(냉장 4℃ 이하, 냉동 -18℃ 이하, 내부 온도계 설치)',
       url: 'https://www.foodsafetykorea.go.kr/portalmobile/content/detail.do?bbs_no=bbs427&ntctxt_no=1069310',
@@ -128,6 +138,9 @@
     { id: 'texture', type: '개별 판단', src: 'kdcaWeaning',
       text: '모든 아이에게 똑같이 적용할 절대적 지침은 없고, 공식 권고를 바탕으로 아이의 개별 상황에 맞춰 제공한다.',
       app: '월령으로 질감·크기를 자동 결정하지 않는다. 보호자가 설정한 "현재 질감"만 사용한다.' },
+    { id: 'shelf-estimate', type: '앱 추정(출처 기반)', src: 'mfdsShelf', src2: 'gumiShelf',
+      text: '포장에 소비기한이 없는 신선 날식품은 공식·지자체 자료의 최대 냉장보관 기간으로 추정한다: 익히지 않은 식육·어패류 1~2일(식약처 2014, 5℃), 쇠고기 냉장 3일·돼지·닭 2일·생선 1일·달걀 7일(구미시 보건소, 4℃). 냉동은 쇠고기 1개월, 돼지·닭·생선 15일(구미시).',
+      app: '받은 날(재고 입력일)을 기준으로 출처들 중 가장 짧은 값을 쓴다(소고기 2일, 돼지·닭 2일, 생선 1일, 다진 고기 1일, 달걀 7일, 냉동 소고기 30일·돼지·닭·생선 15일). 포장된 가공식품·개봉·해동·조리한 음식은 추정하지 않는다. 포장의 소비기한을 입력하면 그 값이 우선하며, 냉장고 온도가 기준을 넘으면 추정도 보류된다.' },
     { id: 'unknown-open', type: '앱 보수 규칙', src: null,
       text: '개봉 후 사용기한의 일반 공식 수치는 확인하지 못했다(데이터 없음).',
       app: '개봉한 재고는 포장 안내를 보고 보호자가 사용기한을 입력해야 사용 가능으로 본다.' }
@@ -292,11 +305,15 @@
       res.reasons.push({ level: 'gone', code: 'gone', text: lot.status === 'discarded' ? '폐기됨' : '사용 완료', src: null });
       return res;
     }
-    var exp = effectiveExpiry(lot);
+    var printed = effectiveExpiry(lot);
+    var est = (!printed && ctx.estimateExpiry !== false) ? estimateShelf(lot) : null;
+    var exp = printed || (est && est.date);
+    res.expiryDate = exp || null; res.estimated = !!est; res.est = est;
     if (exp) {
       res.days = daysBetween(ctx.today, exp);
-      if (res.days < 0) { res.expired = true; add('exclude', 'expired', '기한 경과 (' + exp + ')', 'mfdsExpiry'); }
+      if (res.days < 0) { res.expired = true; add('exclude', 'expired', (est ? '추정 기한 경과 (받은 날 ' + est.received + ' + ' + est.days + '일)' : '기한 경과 (' + exp + ')'), est ? est.cat.srcs[0] : 'mfdsExpiry'); }
       else if (res.days <= 2) res.soon = true;
+      if (est) res.reasons.push({ level: 'info', code: 'estimated', text: '포장 표시가 없어 받은 날(' + est.received + ') 기준으로 추정한 기한이에요: ' + est.cat.label + ' ' + (est.loc === 'fridge' ? '냉장' : '냉동') + ' ' + est.days + '일 (' + est.cat.note + ')', src: est.cat.srcs[0] });
     }
     checkText(lot.name, ctx, { tags: lot.allergens }).forEach(function (r) { add(r.level, r.code, r.text, r.src); });
     (lot.mayContain || []).forEach(function (k) {
@@ -313,7 +330,7 @@
     if (tr && lot.location === 'fridge' && tr.temp > 4) add('hold', 'temp', '냉장고 온도 ' + tr.temp + '℃ (4℃ 이하 권장' + (tr.temp <= 5 ? ', 자료에 따라 5℃ 이하' : '') + ') — 보관 상태 확인 필요', 'mfdsFridge');
     if (tr && lot.location === 'freezer' && tr.temp > -18) add('hold', 'temp', '냉동고 온도 ' + tr.temp + '℃ (-18℃ 이하 권장) — 보관 상태 확인 필요', 'mfdsFridge');
     if (lot.processed && !lot.labelChecked && labelNeeded) add('hold', 'label', '가공식품 — 라벨(원재료·알레르기 표시) 확인 필요', 'mfdsLabel');
-    if (!lot.expiry && !lot.useBy) add('hold', 'no-date', '기한 표시 없음 — 포장의 소비기한 또는 사용기한 입력 필요', 'mfdsExpiry');
+    if (!lot.expiry && !lot.useBy && !est) add('hold', 'no-date', '기한 표시 없음 — 포장의 소비기한 또는 사용기한 입력 필요', 'mfdsExpiry');
     else if (lot.openedDate && !lot.useBy) add('hold', 'open-unknown', '개봉 후 사용기한 미입력 — 포장 안내 확인 필요');
     if (lot.thawDate && lot.location === 'freezer') add('hold', 'refreeze', '해동 이력이 있는데 냉동 보관으로 표시됨 — 재냉동 금지', 'mfdsLabel');
     if (lot.cookedDate && !lot.useBy) add('hold', 'leftover', '조리 음식 — 먹일 기한을 보호자가 입력해야 함', 'mfdsHeat');
@@ -433,6 +450,8 @@
     // 쌀·무·배처럼 한 글자 식품명은 가격·수량·규격이 함께 있을 때만 상품 줄로 본다.
     if (name.length < 2 && !(size || qm || hasPrice)) return null;
 
+    // 매장 이름만 있는 머리글 줄(예: "쿠팡 로켓프레시 주문")은 상품이 아니다.
+    if (detectStore(name) && !(size || qm || hasPrice)) return null;
     var key = normalizeName(name);
     var alias = aliases && aliases[key];
     var confidence = alias ? 'high' : (size || qm || hasPrice ? 'mid' : 'low');
@@ -565,12 +584,52 @@
     return hints;
   }
 
+
+  // ---------- 받은 날 기준 기한 추정 (출처에 보관일수가 있는 신선 날식품만) ----------
+  // 여러 출처 중 가장 짧은 값을 쓴다. 채소·과일·두부 등은 가정용 보관일수의 공식 수치를 확인하지 못해(데이터 없음) 추정하지 않는다.
+  var PROCESSED_WORDS = ['햄', '소시지', '베이컨', '어묵', '통조림', '양념', '훈제', '튀김', '가공', '순대', '만두', '너겟', '장조림', '볶음밥', '밀키트', '완조리', '냉동식품'];
+  var SHELF = [
+    { key: 'ground', label: '다진·간 고기', words: ['다진', '다짐', '갈은', '분쇄', '민스'], fridge: 1, freezer: 15, srcs: ['mfdsShelf', 'gumiShelf'], note: '다진 고기 제품(햄버거 1~2일) 중 짧은 쪽' },
+    { key: 'beef', label: '소고기', words: ['소고기', '쇠고기', '한우', '불고기', '등심', '안심', '채끝', '양지', '사태', '국거리', '우둔', '설도'], fridge: 2, freezer: 30, srcs: ['mfdsShelf', 'gumiShelf'], note: '식약처 1~2일, 구미시 3일(최장 5일) → 짧은 쪽 2일 / 냉동 1개월' },
+    { key: 'pork', label: '돼지고기', words: ['돼지', '삼겹', '목살', '앞다리', '뒷다리', '항정'], fridge: 2, freezer: 15, srcs: ['mfdsShelf', 'gumiShelf'], note: '식약처 1~2일, 구미시 2일(최장 3일) / 냉동 15일' },
+    { key: 'chicken', label: '닭고기', words: ['닭'], fridge: 2, freezer: 15, srcs: ['mfdsShelf', 'gumiShelf'], note: '식약처 1~2일, 구미시 2일(최장 3일) / 냉동 15일' },
+    { key: 'fish', label: '생선·해산물', words: ['생선', '고등어', '연어', '삼치', '갈치', '대구', '조기', '가자미', '광어', '명태', '동태', '오징어', '새우', '조개', '꽃게', '바지락'], fridge: 1, freezer: 15, srcs: ['mfdsShelf', 'gumiShelf'], note: '식약처 1~2일, 구미시 1일(최장 2일) → 짧은 쪽 1일 / 냉동 15일' },
+    { key: 'egg', label: '달걀', words: ['달걀', '계란'], fridge: 7, freezer: null, srcs: ['mfdsShelf', 'gumiShelf'], note: '식약처 3~5주, 구미시 7일(최장 2주) → 짧은 쪽 7일 / 냉동 보관 비권장' }
+  ];
+
+  function estimateShelf(lot) {
+    if (!lot || lot.processed) return null;
+    if (lot.thawDate || lot.openedDate || lot.cookedDate) return null;
+    var loc = lot.location;
+    if (loc !== 'fridge' && loc !== 'freezer') return null;
+    var name = String(lot.name || '');
+    if (containsAny(name, PROCESSED_WORDS)) return null;
+    var recv = lot.purchaseDate;
+    if (!parseYmd(recv)) return null;
+    for (var i = 0; i < SHELF.length; i++) {
+      if (containsAny(name, SHELF[i].words)) {
+        var d = loc === 'fridge' ? SHELF[i].fridge : SHELF[i].freezer;
+        if (!d) return null;
+        return { date: addDays(recv, d), days: d, cat: SHELF[i], loc: loc, received: recv };
+      }
+    }
+    return null;
+  }
+
+  function detectStore(text) {
+    var t = String(text || '');
+    if (/쿠팡|로켓|coupang/i.test(t)) return 'coupang';
+    if (/오아시스|oasis/i.test(t)) return 'oasis';
+    if (/네이버|스마트스토어|npay|n배송|naver/i.test(t)) return 'naver';
+    return null;
+  }
+
   var api = {
     RULESET: RULESET, SRC: SRC, RULES: RULES, ALLERGENS: ALLERGENS, ALLERGEN_BY_KEY: ALLERGEN_BY_KEY,
     KIND_LABEL: KIND_LABEL, SEASONING: SEASONING, CHOKE: CHOKE, FRESH_SINGLE: FRESH_SINGLE,
     ymd: ymd, parseYmd: parseYmd, daysBetween: daysBetween, addDays: addDays, ageMonths: ageMonths,
     normalizeName: normalizeName, detectAllergens: detectAllergens, checkText: checkText, scanRecipeText: scanRecipeText,
-    evaluateLot: evaluateLot, evaluateRecipe: evaluateRecipe, effectiveExpiry: effectiveExpiry, foodTried: foodTried,
+    evaluateLot: evaluateLot, estimateShelf: estimateShelf, detectStore: detectStore, SHELF: SHELF, evaluateRecipe: evaluateRecipe, effectiveExpiry: effectiveExpiry, foodTried: foodTried,
     scrubPII: scrubPII, parseOrderText: parseOrderText, guessProcessed: guessProcessed,
     GUIDE: GUIDE, GUIDE_TOPICS: GUIDE_TOPICS, guideFor: guideFor, sizeHintFor: sizeHintFor, TEXTURE_WORDS: TEXTURE_WORDS,
     buildRecipePrompt: buildRecipePrompt, extractJson: extractJson, parseAiAnswer: parseAiAnswer, restrictionLabel: restrictionLabel

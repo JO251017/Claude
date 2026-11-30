@@ -179,3 +179,56 @@ function t2() {
   assert(R.sizeHintFor(13).length > 0);
   console.log('ok - 월령별 안내: 13개월에는 완료기(0.7~1cm), 20개월에는 제외. 모든 문장에 출처');
 })();
+(function () {
+  const c = { today, ageMonths: 13, restrictions: [], tried: [], temps: {} };
+  const meat = (o) => lot({ name: '소고기', expiry: '', purchaseDate: today, location: 'fridge', ...o });
+  // 소고기: 받은 날 + 2일 → 오늘은 사용 가능·추정·임박
+  let e = R.evaluateLot(meat(), c);
+  assert.strictEqual(e.state, 'ok'); assert(e.estimated); assert.strictEqual(e.expiryDate, R.addDays(today, 2)); assert(e.soon);
+  // 3일 전에 받았으면 추정 기한 경과 → 제외
+  e = R.evaluateLot(meat({ purchaseDate: R.addDays(today, -3) }), c);
+  assert.strictEqual(e.state, 'exclude'); assert(e.reasons.some(r => /추정 기한 경과/.test(r.text)));
+  // 포장 소비기한이 있으면 그 값이 우선(추정 아님)
+  e = R.evaluateLot(meat({ expiry: R.addDays(today, 5) }), c);
+  assert(!e.estimated); assert.strictEqual(e.expiryDate, R.addDays(today, 5));
+  // 생선 1일 / 다진 소고기 1일 / 달걀 7일 / 냉동 소고기 30일
+  assert.strictEqual(R.estimateShelf(meat({ name: '고등어' })).days, 1);
+  assert.strictEqual(R.estimateShelf(meat({ name: '다진 소고기' })).days, 1);
+  assert.strictEqual(R.estimateShelf(meat({ name: '달걀' })).days, 7);
+  assert.strictEqual(R.estimateShelf(meat({ location: 'freezer' })).days, 30);
+  assert.strictEqual(R.estimateShelf(meat({ name: '달걀', location: 'freezer' })), null);
+  // 추정하지 않는 경우: 가공식품·개봉·해동·조리·채소·두부·위치없음·받은 날 없음
+  assert.strictEqual(R.estimateShelf(meat({ processed: true })), null);
+  assert.strictEqual(R.estimateShelf(meat({ openedDate: today })), null);
+  assert.strictEqual(R.estimateShelf(meat({ thawDate: today })), null);
+  assert.strictEqual(R.estimateShelf(meat({ name: '소고기 장조림' })), null);
+  assert.strictEqual(R.estimateShelf(meat({ name: '애호박' })), null);
+  assert.strictEqual(R.estimateShelf(meat({ name: '두부' })), null);
+  assert.strictEqual(R.estimateShelf(meat({ location: 'room' })), null);
+  assert.strictEqual(R.estimateShelf(meat({ purchaseDate: '' })), null);
+  // 추정 대상이 아니면 여전히 기한 입력 필요(hold)
+  assert.strictEqual(R.evaluateLot(meat({ name: '애호박' }), c).state, 'hold');
+  // 설정에서 끄면 추정 안 함
+  assert.strictEqual(R.evaluateLot(meat(), { ...c, estimateExpiry: false }).state, 'hold');
+  // 냉장고 온도 초과면 추정 기한이 있어도 보류
+  assert.strictEqual(R.evaluateLot(meat(), { ...c, temps: { fridge: { temp: 7 } } }).state, 'hold');
+  // 매장 감지
+  assert.strictEqual(R.detectStore('쿠팡 로켓프레시 주문'), 'coupang');
+  assert.strictEqual(R.detectStore('오아시스마켓 주문내역'), 'oasis');
+  assert.strictEqual(R.detectStore('네이버 스마트스토어'), 'naver');
+  assert.strictEqual(R.detectStore('두부 300g'), null);
+  console.log('ok - 받은 날 기준 기한 추정: 소고기 2일·생선 1일·달걀 7일·냉동 30일, 제외 조건, 우선순위, 온도 연동, 매장 감지');
+})();
+(function () {
+  const m = (name) => lot({ name, expiry: '', purchaseDate: today, location: 'fridge' });
+  assert.strictEqual(R.estimateShelf(m('국산 소고기 국거리 300g')).days, 2);
+  assert.strictEqual(R.estimateShelf(m('소고기 볶음용')).days, 2);
+  assert.strictEqual(R.estimateShelf(m('한우 장조림')), null);
+  assert.strictEqual(R.estimateShelf(m('양념 소불고기')), null);
+  console.log('ok - "국산"·"볶음용"은 날고기로 추정, 장조림·양념육은 제외');
+})();
+(function () {
+  const rows = R.parseOrderText('쿠팡 로켓프레시 주문\n오아시스마켓 주문내역\n[쿠팡] 소고기 300g 1팩 12,900원', {});
+  assert.deepStrictEqual(rows.map(r => r.name), ['소고기']);
+  console.log('ok - 매장 머리글 줄은 상품에서 제외');
+})();
