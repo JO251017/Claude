@@ -389,6 +389,66 @@
     return out;
   }
 
+  // ---------- 큐브 베이스 조합 ----------
+  // 모든 재고를 큐브로 소분해 두므로, 끼니 구성에 맞게 큐브를 골라 한 끼 분량(200~220g)으로 조합한다.
+  var CATS = [['grain', '곡류·밥'], ['soup', '국물·육수'], ['meat', '고기·생선'], ['veg', '야채'], ['fruit', '과일']];
+  function guessCat(name) {
+    var n = String(name || '');
+    if (/육수|국물|사골|멸치|다시/.test(n)) return 'soup';
+    if (/오트밀|귀리|진밥|죽|밥|쌀|국수|미음/.test(n)) return 'grain';
+    if (/소고기|쇠고기|돼지|생선|대구|명태|가자미|연어|조기|닭|고기|달걀|계란|두부/.test(n)) return 'meat';
+    if (/바나나|사과|배|딸기|과일|블루베리|복숭아/.test(n)) return 'fruit';
+    return 'veg';
+  }
+  function catOf(l) { return l.cat || guessCat(l.name); }
+  var COMPOSE = {
+    '아침': [{ role: '오트밀', cat: 'grain', only: /오트밀|귀리/, share: 1 }],
+    '점심': [{ role: '밥', cat: 'grain', not: /오트밀|귀리/, share: 0.35 }, { role: '국', cat: 'soup', share: 0.25 }, { role: '고기', cat: 'meat', only: PROTEIN_RE, share: 0.2 }, { role: '야채', cat: 'veg', share: 0.2 }],
+    '저녁': [{ role: '밥', cat: 'grain', not: /오트밀|귀리/, share: 0.4 }, { role: '고기', cat: 'meat', share: 0.3 }, { role: '야채', cat: 'veg', share: 0.3 }]
+  };
+  function composeMenus(slot, lots, evals, opts) {
+    var o = opts || {}, roles = COMPOSE[slot], target = (MEAL_PLAN.min + MEAL_PLAN.max) / 2;
+    if (!roles) return [];
+    var usable = lots.filter(function (l) { var e = evals[l.id]; return e && (e.state === 'ok' || e.state === 'check') && l.cubeG > 0; });
+    var pools = roles.map(function (r) {
+      return usable.filter(function (l) { return catOf(l) === r.cat && (!r.only || r.only.test(l.name)) && (!r.not || !r.not.test(l.name)); })
+        .sort(function (a, b) { var da = evals[a.id].days, db = evals[b.id].days; return (da == null ? 999 : da) - (db == null ? 999 : db); }).slice(0, 3);
+    });
+    if (pools.some(function (p) { return !p.length; })) return [];
+    var combos = [[]];
+    pools.forEach(function (p) { var nx = []; combos.forEach(function (c) { p.forEach(function (l) { nx.push(c.concat([l])); }); }); combos = nx; });
+    var out = [];
+    combos.forEach(function (c) {
+      var best = null, counts = [];
+      (function rec(i, total, cost) {
+        if (i === c.length) { if (total >= MEAL_PLAN.min && total <= MEAL_PLAN.max && (!best || cost < best.cost)) best = { cost: cost, counts: counts.slice() }; return; }
+        for (var n = 1; n <= Math.min(Math.floor(c[i].qty), 8); n++) {
+          var g = n * c[i].cubeG; if (total + g > MEAL_PLAN.max) break;
+          counts[i] = n; rec(i + 1, total + g, cost + Math.abs(g - roles[i].share * target));
+        }
+      })(0, 0, 0);
+      if (!best) return;
+      var score = 0, total = 0;
+      c.forEach(function (l, i) { var d = evals[l.id].days; if (d != null && d <= 3) score += 3; if (l.leftoverOn) score += 2; total += best.counts[i] * l.cubeG; });
+      var name = c.map(function (l) { return l.name; }).join(' + ');
+      if ((o.recent || []).indexOf(name) >= 0) score -= 5;
+      score -= best.cost / 100;
+      var heat = roles.some(function (r) { return r.cat === 'meat'; });
+      out.push({ score: score, recipe: {
+        id: 'cmp-' + slot + '-' + c.map(function (l) { return l.id; }).join('-'), name: name, slot: slot, minutes: 10, source: 'compose', totalG: total,
+        dishes: c.map(function (l, i) { return { role: roles[i].role, name: l.name, g: best.counts[i] * l.cubeG }; }),
+        ingredients: c.map(function (l, i) { return { label: l.name, lotId: l.id, match: [l.name], amount: best.counts[i] + '개 (' + (best.counts[i] * l.cubeG) + 'g)', count: best.counts[i] }; }),
+        steps: ['냉동 큐브를 꺼내 냄비나 전자레인지에서 속까지 데운다.' + (heat ? ' 고기·생선 큐브는 중심까지 충분히 다시 가열한다(중심온도 75℃ 1분 이상).' : ''),
+          slot === '점심' ? '밥·국·고기·야채를 식판에 나눠 담는다.' : slot === '저녁' ? '모두 한 그릇에 담아 섞는다.' : '한 그릇에 담는다.',
+          '식힌 뒤 온도를 확인하고 먹인다. 해동한 큐브는 다시 얼리지 않는다.'] } });
+    });
+    out.sort(function (a, b) { return b.score - a.score; });
+    var keyIdx = Math.max(0, roles.map(function (r) { return r.cat; }).indexOf('meat'));
+    var seen = {}, res = [];
+    out.forEach(function (x) { var k = x.recipe.ingredients[keyIdx].lotId; if (!seen[k] && res.length < (o.limit || 3)) { seen[k] = 1; res.push(x.recipe); } });
+    return res;
+  }
+
   function evaluateRecipe(recipe, lots, evals, ctx) {
     var res = { state: 'ok', reasons: [], ingredients: [], soonCount: 0, newFoods: [], checkItems: [] };
     function add(level, code, text, src) {
@@ -753,7 +813,7 @@
   var api = {
     RULESET: RULESET, SRC: SRC, RULES: RULES, ALLERGENS: ALLERGENS, ALLERGEN_BY_KEY: ALLERGEN_BY_KEY,
     KIND_LABEL: KIND_LABEL, SEASONING: SEASONING, CHOKE: CHOKE, FRESH_SINGLE: FRESH_SINGLE,
-    MEAL_PLAN: MEAL_PLAN, slotFit: slotFit, ymd: ymd, parseYmd: parseYmd, daysBetween: daysBetween, addDays: addDays, ageMonths: ageMonths,
+    MEAL_PLAN: MEAL_PLAN, slotFit: slotFit, CATS: CATS, guessCat: guessCat, catOf: catOf, composeMenus: composeMenus, ymd: ymd, parseYmd: parseYmd, daysBetween: daysBetween, addDays: addDays, ageMonths: ageMonths,
     normalizeName: normalizeName, detectAllergens: detectAllergens, checkText: checkText, scanRecipeText: scanRecipeText,
     evaluateLot: evaluateLot, estimateShelf: estimateShelf, parseLooseDate: parseLooseDate, isProduce: isProduce, recordShelf: recordShelf, learnedShelf: learnedShelf, detectStore: detectStore, SHELF: SHELF, evaluateRecipe: evaluateRecipe, effectiveExpiry: effectiveExpiry, foodTried: foodTried,
     scrubPII: scrubPII, parseOrderText: parseOrderText, guessProcessed: guessProcessed,

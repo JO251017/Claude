@@ -325,3 +325,37 @@ function t2() {
   });
   t('답변 파싱: totalG·dishes 보존', () => { const r = R.parseAiAnswer(JSON.stringify({ menus: [{ name: 'a', ingredients: [{ id: 'I1', amount: '40g' }], steps: ['s'], totalG: 212.4, dishes: [{ role: '밥', name: '진밥', g: 70 }] }] }), { I1: { id: 'x', name: '소고기' } }); assert.strictEqual(r.menus[0].totalG, 212); assert.strictEqual(r.menus[0].dishes[0].role, '밥'); });
 })();
+
+// ---- 큐브 베이스 조합 ----
+(function () {
+  const exp = '2026-12-14';
+  const mk = (id, name, cubeG, qty, extra) => lot(Object.assign({ id, name, cubeG, qty, unit: '개', location: 'freezer', expiry: exp, kind: 'base' }, extra || {}));
+  const lots = [mk('g1', '진밥 소분', 70, 8), mk('s1', '육수 큐브', 30, 10), mk('m1', '소고기 큐브', 20, 10), mk('m2', '닭고기 큐브', 20, 10), mk('v1', '애호박 큐브', 20, 10), mk('o1', '오트밀 큐브', 70, 6)];
+  const ev = Object.fromEntries(lots.map(l => [l.id, R.evaluateLot(l, base)]));
+  const sum = (r) => r.dishes.reduce((n, d) => n + d.g, 0);
+  t('종류 추정: 육수·진밥·고기·야채·과일', () => { assert.strictEqual(R.guessCat('육수 큐브'), 'soup'); assert.strictEqual(R.guessCat('진밥 소분'), 'grain'); assert.strictEqual(R.guessCat('소고기 큐브'), 'meat'); assert.strictEqual(R.guessCat('애호박 큐브'), 'veg'); assert.strictEqual(R.guessCat('바나나 큐브'), 'fruit'); });
+  t('점심 조합: 밥+국+고기(소·돼지·생선)+야채, 200~220g, 닭고기 제외', () => {
+    const r = R.composeMenus('점심', lots, ev, {});
+    assert.strictEqual(r.length, 1); const m = r[0];
+    assert.deepStrictEqual(m.dishes.map(d => d.role), ['밥', '국', '고기', '야채']);
+    assert(sum(m) >= 200 && sum(m) <= 220 && m.totalG === sum(m));
+    assert(/소고기/.test(m.name) && !/닭고기/.test(m.name));
+    const e = R.evaluateRecipe(m, lots, ev, Object.assign({}, base, { tried: ['진밥', '육수', '소고기', '애호박'].map(n => ({ name: n, status: 'tried' })) }));
+    assert.strictEqual(e.state, 'ok');
+  });
+  t('저녁 한 그릇은 닭고기도 허용, 아침은 오트밀만', () => {
+    assert(R.composeMenus('저녁', lots, ev, {}).some(m => /닭고기/.test(m.name)));
+    const b = R.composeMenus('아침', lots, ev, {})[0]; assert(/오트밀/.test(b.name) && b.totalG >= 200 && b.totalG <= 220);
+  });
+  t('종류가 하나라도 없거나 g으로 범위를 못 맞추면 조합 없음', () => {
+    assert.deepStrictEqual(R.composeMenus('점심', lots.filter(l => l.id !== 's1'), ev, {}), []);
+    const big = lots.map(l => Object.assign({}, l, { cubeG: 500 })); assert.deepStrictEqual(R.composeMenus('저녁', big, ev, {}), []);
+  });
+  t('기한 지난 큐브는 조합에서 빠짐, 임박·남은 큐브 우선', () => {
+    const l2 = lots.map(l => l.id === 'm1' ? Object.assign({}, l, { expiry: '2026-11-20' }) : l); const ev2 = Object.fromEntries(l2.map(l => [l.id, R.evaluateLot(l, base)]));
+    assert(!R.composeMenus('저녁', l2, ev2, {}).some(m => /소고기/.test(m.name)));
+    const l3 = lots.map(l => l.id === 'm2' ? Object.assign({}, l, { leftoverOn: today }) : l); const ev3 = Object.fromEntries(l3.map(l => [l.id, R.evaluateLot(l, base)]));
+    assert(/닭고기/.test(R.composeMenus('저녁', l3, ev3, {})[0].name));
+  });
+  t('조합 메뉴 재료는 lotId로 연결되고 개수를 가짐', () => { const m = R.composeMenus('점심', lots, ev, {})[0]; assert(m.ingredients.every(i => i.lotId && i.count >= 1)); });
+})();
