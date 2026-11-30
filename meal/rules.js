@@ -305,7 +305,10 @@
       res.reasons.push({ level: level, code: code, text: text, src: src || null });
       if (level === 'exclude') res.state = 'exclude';
       else if (level === 'hold' && res.state !== 'exclude') res.state = 'hold';
+      else if (level === 'check' && res.state === 'ok') res.state = 'check';
     }
+    // 쓸 때 확인: 기한·라벨처럼 보호자가 포장을 보면 해결되는 항목. 오늘 이미 확인했으면(checkedOn) 다시 묻지 않는다.
+    function chk(code, text, src) { if (lot.checkedOn === ctx.today) return; add('check', code, text, src); }
     if (lot.status === 'used' || lot.status === 'discarded' || !(lot.qty > 0)) {
       res.gone = true; res.state = 'gone';
       res.reasons.push({ level: 'gone', code: 'gone', text: lot.status === 'discarded' ? '폐기됨' : '사용 완료', src: null });
@@ -331,16 +334,19 @@
     });
     if (!lot.location) add('hold', 'no-location', '보관 위치 미확인', 'mfdsStorage');
     var restricted = (ctx.restrictions || []).some(function (r) { return r.active !== false && r.kind !== 'dislike'; });
-    var labelNeeded = ctx.labelPolicy !== 'restricted' || restricted;
     var tr = ctx.temps && ctx.temps[lot.location];
     if (tr && lot.location === 'fridge' && tr.temp > 4) add('hold', 'temp', '냉장고 온도 ' + tr.temp + '℃ (4℃ 이하 권장' + (tr.temp <= 5 ? ', 자료에 따라 5℃ 이하' : '') + ') — 보관 상태 확인 필요', 'mfdsFridge');
     if (tr && lot.location === 'freezer' && tr.temp > -18) add('hold', 'temp', '냉동고 온도 ' + tr.temp + '℃ (-18℃ 이하 권장) — 보관 상태 확인 필요', 'mfdsFridge');
-    if (lot.processed && !lot.labelChecked && labelNeeded) add('hold', 'label', '가공식품 — 라벨(원재료·알레르기 표시) 확인 필요', 'mfdsLabel');
-    if (!lot.expiry && !lot.useBy && !est) add('hold', 'no-date', '기한 표시 없음 — 포장의 소비기한 또는 사용기한 입력 필요', 'mfdsExpiry');
-    else if (lot.openedDate && !lot.useBy) add('hold', 'open-unknown', '개봉 후 사용기한 미입력 — 포장 안내 확인 필요');
+    if (lot.processed && !lot.labelChecked) {
+      // 알레르기·금기가 등록돼 있거나 엄격 모드면 라벨 확인 전에는 추천하지 않는다. 아니면 쓸 때 확인한다.
+      if (restricted || ctx.labelMode === 'strict') add('hold', 'label', '가공식품 — 라벨(원재료·알레르기 표시) 확인 필요', 'mfdsLabel');
+      else chk('label', '가공식품 — 쓰기 전에 원재료·알레르기 표시를 확인하세요', 'mfdsLabel');
+    }
+    if (!lot.expiry && !lot.useBy && !est) chk('no-date', '쓰기 전에 포장의 소비기한이 지나지 않았는지 확인하세요', 'mfdsExpiry');
+    else if (lot.openedDate && !lot.useBy) chk('open-unknown', '개봉한 식품 — 쓰기 전에 포장 안내의 사용기한을 확인하세요');
     if (lot.thawDate && lot.location === 'freezer') add('hold', 'refreeze', '해동 이력이 있는데 냉동 보관으로 표시됨 — 재냉동 금지', 'mfdsLabel');
-    if (lot.cookedDate && !lot.useBy) add('hold', 'leftover', '조리 음식 — 먹일 기한을 보호자가 입력해야 함', 'mfdsHeat');
-    if (lot.verified === false) add('hold', 'unverified', '입력 내용 확인 대기');
+    if (lot.cookedDate && !lot.useBy) chk('leftover', '남은 음식 — 쓰기 전에 보관 상태와 시간을 확인하세요', 'mfdsHeat');
+    if (lot.verified === false) chk('unverified', '입력 내용을 확인하세요');
     return res;
   }
 
@@ -355,11 +361,11 @@
   }
 
   function evaluateRecipe(recipe, lots, evals, ctx) {
-    var res = { state: 'ok', reasons: [], ingredients: [], soonCount: 0, newFoods: [] };
+    var res = { state: 'ok', reasons: [], ingredients: [], soonCount: 0, newFoods: [], checkItems: [] };
     function add(level, code, text, src) {
       res.reasons.push({ level: level, code: code, text: text, src: src || null });
-      var rank = { ok: 0, missing: 1, hold: 2, exclude: 3 };
-      var target = level === 'exclude' ? 'exclude' : level === 'hold' ? 'hold' : 'missing';
+      var rank = { ok: 0, check: 1, missing: 2, hold: 3, exclude: 4 };
+      var target = level === 'exclude' ? 'exclude' : level === 'hold' ? 'hold' : level === 'check' ? 'check' : 'missing';
       if (rank[target] > rank[res.state]) res.state = target;
     }
     (recipe.ingredients || []).forEach(function (ing) {
@@ -368,14 +374,19 @@
         if (ing.lotId) return l.id === ing.lotId;
         return (ing.match || [ing.label]).some(function (m) { return normalizeName(l.name).indexOf(normalizeName(m)) >= 0; });
       });
-      var oks = pool.filter(function (l) { return evals[l.id] && evals[l.id].state === 'ok'; });
-      oks.sort(function (a, b) {
+      function byDays(a, b) {
         var da = evals[a.id].days, db = evals[b.id].days;
         return (da == null ? 999 : da) - (db == null ? 999 : db);
-      });
+      }
+      var oks = pool.filter(function (l) { return evals[l.id] && evals[l.id].state === 'ok'; }).sort(byDays);
+      var checks = pool.filter(function (l) { return evals[l.id] && evals[l.id].state === 'check'; }).sort(byDays);
       if (oks.length) {
         info.state = 'ok'; info.lot = oks[0];
         if (evals[oks[0].id].soon) res.soonCount++;
+      } else if (checks.length) {
+        info.state = 'check'; info.lot = checks[0]; info.reasons = evals[checks[0].id].reasons;
+        if (evals[checks[0].id].soon) res.soonCount++;
+        res.checkItems.push({ label: ing.label, lot: checks[0] });
       } else {
         var held = pool.filter(function (l) { return evals[l.id] && evals[l.id].state === 'hold'; });
         var excl = pool.filter(function (l) { return evals[l.id] && evals[l.id].state === 'exclude'; });
@@ -391,6 +402,7 @@
       if (!ing.optional) {
         if (info.state === 'hold') add('hold', 'ing-hold', ing.label + ': 확인 대기 재고', null);
         else if (info.state === 'missing') add('missing', 'ing-missing', ing.label + ': 사용 가능한 재고 없음', null);
+        else if (info.state === 'check') add('check', 'ing-check', ing.label + ': 쓸 때 포장 확인', null);
       }
       var nm = info.lot ? info.lot.name : ing.label;
       if (!foodTried(nm, ctx.tried) && !foodTried(ing.label, ctx.tried)) res.newFoods.push(ing.label);

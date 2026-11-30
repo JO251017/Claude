@@ -35,7 +35,7 @@
       restrictions: [], restrictionsReviewed: false, tried: [], lots: [], aliases: {},
       candidates: [], plan: {}, logs: [], reactions: [], lastPrompt: null,
       temps: [], shelfHistory: {}, createdAt: new Date().toISOString(),
-      settings: { groqKey: '', obsDays: 3, notify: false, lastNotified: '', tempEveryDays: 7, labelPolicy: 'always', backupEveryDays: 7, lastBackup: '', backupSnooze: '', persisted: false, estimateExpiry: true, produceDays: 0, learnShelf: true }
+      settings: { groqKey: '', obsDays: 3, notify: false, lastNotified: '', tempEveryDays: 7, labelMode: 'easy', imgConsent: false, backupEveryDays: 7, lastBackup: '', backupSnooze: '', persisted: false, estimateExpiry: true, produceDays: 0, learnShelf: true }
     };
   }
   var S = load();
@@ -69,7 +69,7 @@
   function ctx() {
     return {
       today: today(), ageMonths: S.child.birth ? R.ageMonths(S.child.birth, today()) : null, restrictions: S.restrictions, tried: S.tried,
-      temps: { fridge: latestTemp('fridge'), freezer: latestTemp('freezer') }, labelPolicy: S.settings.labelPolicy, estimateExpiry: S.settings.estimateExpiry !== false,
+      temps: { fridge: latestTemp('fridge'), freezer: latestTemp('freezer') }, labelMode: S.settings.labelMode === 'strict' ? 'strict' : 'easy', estimateExpiry: S.settings.estimateExpiry !== false,
       produceDays: S.settings.produceDays, shelfHistory: S.shelfHistory, learnShelf: S.settings.learnShelf !== false
     };
   }
@@ -135,6 +135,7 @@
   function badge(cls, text) { return h('span', { class: 'badge ' + cls }, text); }
   function stateBadge(ev) {
     if (ev.state === 'ok') return h('span', null, badge('ok', '사용 가능'), ev.estimated ? [' ', badge('', '추정')] : null, ev.soon ? [' ', badge('soon', '임박')] : null);
+    if (ev.state === 'check') return h('span', null, badge('hold', '쓸 때 확인'), ev.estimated ? [' ', badge('', '추정')] : null);
     if (ev.state === 'hold') return badge('hold', '확인 필요');
     if (ev.state === 'exclude') return badge('exclude', '제외');
     return badge('', '소진');
@@ -223,12 +224,14 @@
   }
   function allRecipes() { return RECIPES.concat(S.candidates); }
   function dislikes() { return S.restrictions.filter(function (r) { return r.kind === 'dislike' && r.active !== false; }); }
+  function usable(x) { return x.ev.state === 'ok' || x.ev.state === 'check'; }
   function rankAll() {
     var c = ctx(), evals = evalLots(), lots = activeLots(), recent = recentMealNames(3), dl = dislikes();
     return allRecipes().map(function (rc) {
       var ev = R.evaluateRecipe(rc, lots, evals, c), score = ev.soonCount * 3;
       ev.ingredients.forEach(function (i) { if (i.lot && evals[i.lot.id] && evals[i.lot.id].days != null && evals[i.lot.id].days <= 5) score += 1; });
       if (recent.indexOf(rc.name) >= 0) score -= 5;
+      if (ev.state === 'check') score -= 1;
       dl.forEach(function (r) { if (rc.ingredients.some(function (i) { return (r.type === 'allergen' ? R.detectAllergens(i.label).indexOf(r.key) >= 0 : i.label.indexOf(r.text) >= 0); })) score -= 3; });
       return { recipe: rc, ev: ev, score: score };
     }).sort(function (a, b) { return b.score - a.score; });
@@ -239,7 +242,7 @@
     S.lots.forEach(function (l) {
       var e = evals[l.id]; if (e.gone) return;
       if (e.expired) expired.push(l.name);
-      else if (e.soon && e.state === 'ok') soon.push(l.name + '(' + expLabel(e.days) + ')');
+      else if (e.soon && (e.state === 'ok' || e.state === 'check')) soon.push(l.name + '(' + expLabel(e.days) + ')');
       if (e.state === 'hold') hold++;
     });
     if (expired.length) out.push({ level: 'danger', text: '기한이 지난 재고 ' + expired.length + '개: ' + expired.slice(0, 3).join(', ') + ' — 폐기 여부를 확인하세요.', go: 'stock' });
@@ -254,7 +257,7 @@
       if (d < c.today || R.daysBetween(c.today, d) > 2) return;
       SLOTS.forEach(function (sl) {
         var p = S.plan[d][sl]; if (!p || p.status !== 'approved') return;
-        var bad = (p.ingredients || []).filter(function (i) { return i.lotId && (!evals[i.lotId] || evals[i.lotId].state !== 'ok'); });
+        var bad = (p.ingredients || []).filter(function (i) { return i.lotId && (!evals[i.lotId] || ['hold', 'exclude', 'gone'].indexOf(evals[i.lotId].state) >= 0); });
         if (bad.length) out.push({ level: 'warn', text: fmtDate(d) + ' ' + sl + ' "' + p.name + '" 재료 확인 필요: ' + bad.map(function (i) { return i.label; }).join(', '), go: 'plan' });
       });
     });
@@ -325,7 +328,7 @@
     var day = S.plan[c.today] || {};
     SLOTS.forEach(function (sl) { screen.appendChild(slotCard(c.today, sl, day[sl])); });
 
-    var ranked = rankAll(), oks = ranked.filter(function (x) { return x.ev.state === 'ok'; });
+    var ranked = rankAll(), oks = ranked.filter(usable);
     var emptySlot = SLOTS.filter(function (sl) { return !day[sl]; })[0];
     if (emptySlot) {
       screen.appendChild(h('h2', null, '추천 후보'));
@@ -337,7 +340,7 @@
       }
       oks.slice(0, 3).forEach(function (x) { screen.appendChild(recipeCard(x, c.today, emptySlot)); });
     }
-    screen.appendChild(h('p', { class: 'small muted' }, '"사용 가능"은 앱이 입력된 정보와 규칙으로 확인한 결과이며 안전을 보증하지 않습니다. 최종 판단은 보호자와 의료진이 합니다.'));
+    screen.appendChild(h('p', { class: 'small muted' }, '"사용 가능"·"쓸 때 확인"은 앱이 입력된 정보와 규칙으로 확인한 결과이며 안전을 보증하지 않습니다. 최종 판단은 보호자와 의료진이 합니다.'));
   }
 
   function slotCard(date, slot, p) {
@@ -358,6 +361,7 @@
     if (x.ev.soonCount) reasonLines.push('소비기한 임박 재료를 먼저 쓰는 메뉴');
     return h('div', { class: 'card' }, h('div', { class: 'row between' }, h('h3', null, rc.name), h('span', { class: 'small muted' }, rc.minutes + '분')),
       h('div', { class: 'chips', style: 'margin:8px 0' }, x.ev.ingredients.map(function (i) { return h('span', { class: 'badge ' + (i.state === 'ok' ? 'ok' : 'hold') }, i.label + (i.lot ? ' ' + expLabel(evalLots()[i.lot.id].days) : '')); })),
+      x.ev.checkItems && x.ev.checkItems.length ? h('div', { class: 'small', style: 'color:var(--warn)' }, '쓸 때 확인: ' + x.ev.checkItems.map(function (c) { return c.label; }).join(', ')) : null,
       reasonLines.length ? h('div', { class: 'small' }, reasonLines.join(' · ')) : null,
       rc.source === 'ai-paste' ? h('div', { class: 'small muted' }, '외부 AI 후보 · 앱이 규칙으로 다시 검사했어요') : h('div', { class: 'small muted' }, '기본 샘플 레시피 · 보호자 검토 필요'),
       h('div', { class: 'btn-row' }, btn('자세히', '', function () { recipeDetail(x, date, slot); }),
@@ -368,7 +372,7 @@
   function pickMenu(date, slot) {
     openSheet(fmtDate(date) + ' ' + slot, function (b, s) {
       var ranked = rankAll();
-      var oks = ranked.filter(function (x) { return x.ev.state === 'ok'; });
+      var oks = ranked.filter(usable);
       var holds = ranked.filter(function (x) { return x.ev.state === 'hold'; });
       var miss = ranked.filter(function (x) { return x.ev.state === 'missing'; });
       var excl = ranked.filter(function (x) { return x.ev.state === 'exclude'; });
@@ -397,7 +401,7 @@
       b.appendChild(h('div', { class: 'card' }, h('h3', null, '재료'), h('ul', { class: 'list' }, x.ev.ingredients.map(function (i, idx) {
         var ev = i.lot ? evalLots()[i.lot.id] : null, amt = rc.ingredients[idx].amount;
         return h('li', null, h('div', { class: 'row between' }, h('span', null, i.label + (amt ? ' · ' + amt : '')),
-          badge(i.state === 'ok' ? 'ok' : 'hold', i.state === 'ok' ? '재고 있음' : i.state === 'hold' ? '확인 필요' : '재고 없음')),
+          badge(i.state === 'ok' ? 'ok' : 'hold', i.state === 'ok' ? '재고 있음' : i.state === 'check' ? '쓸 때 확인' : i.state === 'hold' ? '확인 필요' : '재고 없음')),
           i.lot ? h('div', { class: 'small muted' }, i.lot.name + ' · ' + (LOC[i.lot.location] || '위치 미확인') + ' · ' + expLabel(ev.days)) : null);
       }))));
       b.appendChild(h('div', { class: 'card' }, h('h3', null, '조리 순서'), h('ol', { style: 'padding-left:20px' }, rc.steps.map(function (st) { return h('li', { style: 'margin:6px 0' }, st); }))));
@@ -406,14 +410,15 @@
         x.ev.newFoods.length ? h('p', { class: 'small' }, '새 식품: ' + x.ev.newFoods.join(', ')) : h('p', { class: 'small' }, '새 식품 없음'),
         x.ev.reasons.length ? h('ul', { class: 'small' }, x.ev.reasons.map(function (r) { return h('li', null, r.text); })) : h('p', { class: 'small' }, '앱 규칙에 걸린 항목 없음 (안전 보증 아님)'),
         h('p', { class: 'small muted' }, '규칙 버전 ' + R.RULESET.version)));
-      if (date) b.appendChild(h('div', { class: 'btn-row' }, btn('닫기', '', s.close), x.ev.state === 'ok' ? btn('이 메뉴로 승인', 'primary', function () { s.close(); approve(date, slot, rc); }) : null));
+      if (date) b.appendChild(h('div', { class: 'btn-row' }, btn('닫기', '', s.close), usable(x) ? btn('이 메뉴로 승인', 'primary', function () { s.close(); approve(date, slot, rc); }) : null));
     });
   }
 
-  function approve(date, slot, rc) {
+  function approve(date, slot, rc, confirmed) {
     var c = ctx(), evals = evalLots();
     var ev = R.evaluateRecipe(rc, activeLots(), evals, c); // 승인 시점에 다시 검사
-    if (ev.state !== 'ok') { toast('승인할 수 없어요: ' + (ev.reasons[0] ? ev.reasons[0].text : '재료 확인 필요')); return; }
+    if (ev.state === 'check' && !confirmed) { useCheckSheet(ev, function () { approve(date, slot, rc, true); }); return; }
+    if (ev.state !== 'ok') { toast('승인할 수 없어요: ' + (ev.reasons.filter(function (r) { return r.level !== 'info'; })[0] || { text: '재료 확인 필요' }).text); return; }
     mutate(function (s) {
       s.plan[date] = s.plan[date] || {};
       s.plan[date][slot] = {
@@ -424,6 +429,43 @@
       };
     });
     toast(fmtDate(date) + ' ' + slot + ' 메뉴를 승인했어요');
+  }
+
+  // 쓸 때 확인: 승인하려는 메뉴에 실제로 쓰는 재료만, 보호자가 포장을 보고 탭으로 확인한다.
+  function useCheckSheet(ev, done) {
+    openSheet('쓰기 전에 확인', function (b, s) {
+      var evals = evalLots(), rows = [];
+      b.appendChild(h('p', { class: 'small muted' }, '이 메뉴에 쓰는 재료만 물어봐요. 포장을 보고 소비기한이 남았고 상태가 괜찮은지 확인해 주세요.'));
+      ev.checkItems.forEach(function (it) {
+        var l = it.lot, e = evals[l.id];
+        var reasons = e.reasons.filter(function (r) { return r.level === 'check'; });
+        var needDate = reasons.some(function (r) { return r.code === 'no-date'; });
+        var ok = checkRow('포장을 확인했어요', false, function () { sync(); });
+        var ld = needDate ? looseDate('', { label: '소비기한(선택)', hint: '알면 숫자로 (예: 1205). 지난 날짜면 승인이 막혀요' }) : null;
+        rows.push({ lot: l, ok: ok, ld: ld });
+        b.appendChild(h('div', { class: 'card' }, h('div', { class: 'row between' }, h('strong', null, l.name), h('span', { class: 'small muted' }, fmtQty(l) + ' · ' + (LOC[l.location] || ''))),
+          h('ul', { class: 'small' }, reasons.map(function (r) { return h('li', null, r.text); })),
+          ld ? h('div', { class: 'stack' }, ld.el, h('div', null, dateCamButton(ld))) : null, ok.el));
+      });
+      var go = btn('확인했고 승인', 'primary block', function () {
+        var t = today();
+        if (rows.some(function (r) { return r.ld && r.ld.invalid(); })) { toast('날짜를 확인하세요'); return; }
+        s.close();
+        mutate(function (st) {
+          rows.forEach(function (r) {
+            var l = st.lots.filter(function (x) { return x.id === r.lot.id; })[0]; if (!l) return;
+            l.checkedOn = t;
+            var d = r.ld && r.ld.get(); if (d) { l.expiry = d; learnFrom(st, [l]); }
+          });
+        });
+        done();
+      });
+      go.disabled = true;
+      function sync() { go.disabled = !rows.every(function (r) { return r.ok.input.checked; }); }
+      b.appendChild(btn('모두 확인했어요', 'block', function () { rows.forEach(function (r) { r.ok.input.checked = true; }); sync(); }));
+      b.appendChild(h('p', { class: 'small muted' }, '기한이 지났거나 알레르기·냉장고 온도·재냉동 문제가 있으면 확인해도 승인되지 않아요.'));
+      b.appendChild(go);
+    });
   }
 
   function planDetail(date, slot) {
@@ -459,7 +501,7 @@
       el.appendChild(h('div', { class: 'row between' }, h('strong', null, p.name), btn('나가기', 'ghost small', end)));
       el.appendChild(h('div', { class: 'progress', style: 'margin:12px 0' }, h('i', { style: 'width:' + Math.round(((step + 1) / (total + 1)) * 100) + '%' })));
       if (step < 0) {
-        var warn = p.ingredients.filter(function (i) { return i.lotId && (!evals[i.lotId] || evals[i.lotId].state !== 'ok'); });
+        var warn = p.ingredients.filter(function (i) { return i.lotId && (!evals[i.lotId] || ['hold', 'exclude', 'gone'].indexOf(evals[i.lotId].state) >= 0); });
         var newF = S.tried;
         el.appendChild(h('h2', { style: 'margin-top:4px' }, '준비'));
         if (warn.length) el.appendChild(h('div', { class: 'card danger' }, h('h3', null, '재료를 다시 확인하세요'), h('p', { class: 'small' }, warn.map(function (i) { return i.label; }).join(', ') + ' — 승인 뒤 재고 상태가 바뀌었어요. 쓰기 전에 기한과 상태를 확인하세요.')));
@@ -534,8 +576,8 @@
       screen.appendChild(h('h2', null, '후보함 (' + S.candidates.length + ')'));
       S.candidates.forEach(function (rc) {
         var ev = R.evaluateRecipe(rc, lots, evals, c);
-        screen.appendChild(h('div', { class: 'card' }, h('div', { class: 'row between' }, h('h3', null, rc.name), badge(ev.state === 'ok' ? 'ok' : ev.state === 'exclude' ? 'exclude' : 'hold', ev.state === 'ok' ? '추천 가능' : ev.state === 'exclude' ? '제외' : ev.state === 'missing' ? '재료 부족' : '확인 필요')),
-          ev.state !== 'ok' ? h('div', { class: 'reasons' }, ev.reasons.slice(0, 2).map(function (r) { return r.text; }).join(' / ')) : null,
+        screen.appendChild(h('div', { class: 'card' }, h('div', { class: 'row between' }, h('h3', null, rc.name), badge(ev.state === 'ok' ? 'ok' : ev.state === 'exclude' ? 'exclude' : 'hold', ev.state === 'ok' ? '추천 가능' : ev.state === 'check' ? '쓸 때 확인' : ev.state === 'exclude' ? '제외' : ev.state === 'missing' ? '재료 부족' : '확인 필요')),
+          ev.state !== 'ok' && ev.state !== 'check' ? h('div', { class: 'reasons' }, ev.reasons.slice(0, 2).map(function (r) { return r.text; }).join(' / ')) : null,
           h('div', { class: 'btn-row' }, btn('자세히', '', function () { recipeDetail({ recipe: rc, ev: ev }, null, null); }),
             btn('삭제', '', function () { mutate(function (s) { s.candidates = s.candidates.filter(function (x) { return x.id !== rc.id; }); }); }))));
       });
@@ -569,7 +611,7 @@
       var info = h('p', { class: 'small muted' });
       function build() {
         var c = ctx(), evals = evalLots();
-        var oks = activeLots().filter(function (l) { return evals[l.id].state === 'ok'; });
+        var oks = activeLots().filter(function (l) { return evals[l.id].state === 'ok' || evals[l.id].state === 'check'; });
         if (!oks.length) { out.value = ''; info.textContent = '사용 가능한 재료가 없어요. 재고의 "확인 필요" 항목을 먼저 처리하세요.'; return; }
         var map = {}, allowed = oks.map(function (l, i) { var code = 'I' + (i + 1); map[code] = l.id; return { code: code, name: l.name + (l.size ? ' ' + l.size : ''), qty: Math.round(l.qty * 10) / 10, unit: l.unit, location: LOC[l.location], days: evals[l.id].days }; });
         out.value = R.buildRecipePrompt({ ageMonths: c.ageMonths == null ? '?' : c.ageMonths, textureLabel: TEXTURES[S.child.texture] || '보호자 미설정', allowed: allowed, triedNames: S.tried.filter(function (t) { return t.status !== 'reaction'; }).map(function (t) { return t.name; }), recent: recentMealNames(7), count: count, maxMinutes: mins, sizeHint: R.sizeHintFor(c.ageMonths) });
@@ -618,7 +660,7 @@
         });
         pending = good.map(function (g) { return g.rc; });
         result.appendChild(h('div', { class: 'card ' + (good.length ? 'ok' : 'warn') }, h('h3', null, '검사 결과'), h('p', { class: 'small' }, '후보함에 넣을 수 있음 ' + good.length + '개 · 제외 ' + rejected.length + '개')));
-        good.forEach(function (g) { result.appendChild(h('div', { class: 'card' }, h('div', { class: 'row between' }, h('strong', null, g.rc.name), badge(g.ev.state === 'ok' ? 'ok' : 'hold', g.ev.state === 'ok' ? '추천 가능' : g.ev.state === 'missing' ? '재료 부족' : '확인 필요')), g.ev.state !== 'ok' ? h('div', { class: 'reasons' }, g.ev.reasons.slice(0, 2).map(function (r) { return r.text; }).join(' / ')) : null)); });
+        good.forEach(function (g) { result.appendChild(h('div', { class: 'card' }, h('div', { class: 'row between' }, h('strong', null, g.rc.name), badge(g.ev.state === 'ok' ? 'ok' : 'hold', g.ev.state === 'ok' ? '추천 가능' : g.ev.state === 'check' ? '쓸 때 확인' : g.ev.state === 'missing' ? '재료 부족' : '확인 필요')), g.ev.state !== 'ok' && g.ev.state !== 'check' ? h('div', { class: 'reasons' }, g.ev.reasons.slice(0, 2).map(function (r) { return r.text; }).join(' / ')) : null)); });
         rejected.forEach(function (r) { result.appendChild(h('div', { class: 'card danger' }, h('strong', null, r.name + ' — 제외'), h('div', { class: 'small' }, r.why.join(' / ')))); });
         if (good.length) result.appendChild(btn('후보함에 넣기', 'primary block', function () { var add = pending; s.close(); mutate(function (st) { st.candidates = add.concat(st.candidates).slice(0, 30); }); toast('후보함에 ' + add.length + '개를 넣었어요. 승인 전에는 식단으로 확정되지 않아요.'); }));
       }));
@@ -705,72 +747,32 @@
         var state = rows.map(function (r) {
           return Object.assign({ use: r.status !== 'cancelled', loc: (r.alias && r.alias.location) || r.aiLoc || 'fridge', processed: r.alias ? r.alias.processed : (r.aiFresh != null ? !r.aiFresh : R.guessProcessed(r.name)), expiry: '', unit: (r.alias && r.alias.unit) || '개' }, r);
         });
-        var drawers = [];
-        function refreshAll() { drawers.forEach(function (d) { d(); }); }
-        function estimateFor(r) {
-          return R.estimateShelf({ name: r.name, location: r.loc, processed: r.processed, purchaseDate: recv.value }, { produceDays: S.settings.produceDays, history: S.shelfHistory, learn: S.settings.learnShelf !== false });
-        }
         var head = h('div', { class: 'card' }, storeName ? h('p', { class: 'small' }, badge('ok', storeName + ' 주문으로 보여요')) : null,
           h('p', { class: 'small muted' }, via + ' · ' + rows.length + '줄. 체크된 줄만 재고에 넣어요.'),
+          h('p', { class: 'small' }, '이름과 개수만 맞으면 돼요. 소비기한은 지금 안 넣어도 되고, 메뉴를 승인할 때 쓸 재료만 확인해요.'),
           h('div', { class: 'row' }, h('span', { class: 'small', style: 'white-space:nowrap' }, '받은 날'), recv));
         review.appendChild(head);
-        // 채소·과일이 있고 기본 보관일을 아직 정하지 않았다면 한 번만 묻는다.
-        var produceCard = h('div');
-        function drawProduceCard() {
-          produceCard.textContent = '';
-          if (S.settings.produceDays > 0 || !state.some(function (r) { return r.use && R.isProduce(r.name); })) return;
-          produceCard.appendChild(h('div', { class: 'card warn' }, h('strong', null, '채소·과일은 받은 뒤 며칠 안에 쓰세요?'),
-            h('p', { class: 'small' }, '한 번만 정하면 앞으로 채소·과일은 날짜 입력 없이 이 기준으로 관리해요. 공식 수치가 아니라 보호자의 기준이에요. 설정에서 바꿀 수 있어요.'),
-            h('div', { class: 'chips' }, [3, 5, 7].map(function (n) { return chip(n + '일', false, function () { S.settings.produceDays = n; save(); refreshAll(); toast('채소·과일은 받은 날 + ' + n + '일로 관리해요'); }); }))));
-        }
-        review.appendChild(produceCard);
-        drawers.push(drawProduceCard);
         state.forEach(function (r) {
-          var use = checkRow('', r.use, function () { r.use = use.input.checked; drawProduceCard(); });
+          var use = checkRow('', r.use, function () { r.use = use.input.checked; });
           use.input.setAttribute('aria-label', '이 상품을 재고에 넣기');
-          var name = inp('text', r.name, { 'aria-label': '상품명', oninput: function () { r.name = name.value; draw(); } });
+          var name = inp('text', r.name, { 'aria-label': '상품명', oninput: function () { r.name = name.value; } });
           var qty = inp('number', r.qty, { min: '0', step: '0.5', inputmode: 'decimal', 'aria-label': '수량', style: 'max-width:90px', oninput: function () { r.qty = parseFloat(qty.value) || 0; } });
           var unit = select(UNITS.map(function (u) { return [u, u]; }), r.unit, { 'aria-label': '단위', onchange: function () { r.unit = unit.value; } });
-          var loc = select([['fridge', '냉장'], ['freezer', '냉동'], ['room', '실온']], r.loc, { 'aria-label': '보관 위치', onchange: function () { r.loc = loc.value; draw(); } });
-          var proc = checkRow('가공식품(라벨 확인 필요)', r.processed, function () { r.processed = proc.input.checked; draw(); });
-          var forceDate = false;
-          var ld = looseDate('', { label: '소비기한', hint: '포장 날짜를 숫자로 (예: 1205)', onchange: function () { r.expiry = ld.get(); forceDate = true; draw(); } });
-          var line = h('div');
-          var emptyNote = h('div', { class: 'muted', style: 'margin-top:4px' }, '비워 두면 "확인 필요"로 들어가요.');
-          var dateArea = h('div', { style: 'display:none;margin-top:6px' }, ld.el,
-            h('div', { class: 'row wrap', style: 'gap:6px;margin-top:6px' }, quickDateChips(ld, function () { return recv.value; }), dateCamButton(ld)), emptyNote);
-          var status = h('div', { class: 'small', style: 'margin-top:8px' }, line, dateArea);
-          // 입력칸(dateArea)은 다시 만들지 않는다 — 입력 중 포커스를 잃지 않도록 안내 문구와 표시 여부만 바꾼다.
-          function draw() {
-            line.textContent = '';
-            if (r.status === 'cancelled') { line.appendChild(h('span', { class: 'muted' }, '취소·품절 표시가 있어 기본으로 빠져 있어요.')); dateArea.style.display = 'none'; return; }
-            var est = estimateFor(r);
-            var auto = est && S.settings.estimateExpiry !== false;
-            var needDate = !r.expiry && !auto;
-            if (r.expiry) line.appendChild(h('span', null, badge('ok', '소비기한'), ' ' + fmtDate(r.expiry) + ' 기준으로 관리해요'));
-            else if (auto) {
-              line.appendChild(h('span', null, badge('', '자동 추정'), ' ' + fmtDate(est.date) + ' (받은 날 + ' + est.days + '일 · ' + est.cat.label + ')'));
-              if (!forceDate) line.appendChild(h('span', null, ' ', h('button', { type: 'button', class: 'btn ghost small', onclick: function () { forceDate = true; draw(); } }, '날짜 직접 입력')));
-            }
-            dateArea.style.display = (needDate || forceDate) ? 'block' : 'none';
-            emptyNote.style.display = (!r.expiry && !auto) ? 'block' : 'none';
-          }
-          drawers.push(function () { draw(); });
+          var loc = select([['fridge', '냉장'], ['freezer', '냉동'], ['room', '실온']], r.loc, { 'aria-label': '보관 위치', onchange: function () { r.loc = loc.value; } });
+          var proc = checkRow('가공식품(라벨 확인 필요)', r.processed, function () { r.processed = proc.input.checked; });
+          var ld = looseDate('', { label: '소비기한(선택)', hint: '알면 숫자로 (예: 1205)', onchange: function () { r.expiry = ld.get(); } });
           var tags = [];
-          if (r.status === 'cancelled') tags.push(badge('exclude', '취소·품절'));
+          if (r.status === 'cancelled') tags.push(badge('exclude', '취소·품절 — 기본으로 빠져 있어요'));
           if (r.status === 'substituted') tags.push(badge('hold', '대체 상품 — 받은 상품인지 확인'));
           if (r.alias) tags.push(badge('ok', '학습된 상품'));
           else if (r.aiLoc || r.aiFresh != null) tags.push(badge('hold', 'AI 분류 — 확인하세요'));
           else if (r.confidence === 'low') tags.push(badge('hold', '인식 불확실'));
           review.appendChild(h('div', { class: 'card' }, h('div', { class: 'row' }, use.el, h('div', { class: 'grow' }, name), qty),
-            h('div', { class: 'chips', style: 'margin:6px 0' }, tags, r.size ? badge('', r.size) : null, r.brand ? badge('', r.brand) : null),
-            status,
-            h('details', { style: 'margin-top:6px' }, h('summary', { class: 'small' }, '자세히 (단위·보관 위치·가공식품)'),
-              h('div', { class: 'two', style: 'margin-top:8px' }, unit, loc), proc.el)));
-          draw();
+            tags.length || r.size || r.brand ? h('div', { class: 'chips', style: 'margin:6px 0' }, tags, r.size ? badge('', r.size) : null, r.brand ? badge('', r.brand) : null) : null,
+            h('details', { style: 'margin-top:6px' }, h('summary', { class: 'small' }, '자세히 (단위·보관 위치·가공식품·소비기한)'),
+              h('div', { class: 'two', style: 'margin-top:8px' }, unit, loc), proc.el, ld.el))
+          );
         });
-        recv.addEventListener('change', refreshAll);
-        drawProduceCard();
         review.appendChild(btn('재고에 넣기', 'primary block', function () {
           var picked = state.filter(function (r) { return r.use && r.name.trim() && r.qty > 0; });
           if (!picked.length) { toast('넣을 상품을 선택하세요'); return; }
@@ -786,7 +788,7 @@
             });
             learnFrom(st, added);
           });
-          toast(picked.length + '개를 넣었어요. 기한을 알 수 없는 항목만 "확인 필요"로 남아요.');
+          toast(picked.length + '개를 넣었어요. 기한은 메뉴를 승인할 때 확인해요.');
         }));
       }
       b.appendChild(h('div', { class: 'btn-row' }, btn('정리하기', 'primary', function () {
@@ -1036,8 +1038,8 @@
     rc.appendChild(h('p', { class: 'small muted', style: 'margin-top:10px' }, '아직 반응이 없다면 비워 두세요. 새 음식을 먹고 이상이 생기면 기록 탭의 "반응 기록"이 그 음식을 자동으로 이 목록에 넣고 추천에서 빼요. 의료진 진단을 받으면 구분을 "진단된 알레르기"로 바꿀 수 있어요.'));
     var est = checkRow('포장 표시가 없는 날고기·생선·달걀은 받은 날 기준으로 기한 추정', S.settings.estimateExpiry !== false, function () { var v = est.input.checked; mutate(function (st) { st.settings.estimateExpiry = v; }); });
     var estCard = h('div', { class: 'card' }, est.el, h('p', { class: 'small muted' }, '출처에 보관일수가 있는 품목만 추정해요(소고기·돼지·닭 2일, 생선 1일, 다진 고기 1일, 달걀 7일, 냉동 소고기 30일·돼지·닭·생선 15일). 포장 소비기한을 입력하면 그 값이 우선하고, 가공식품·개봉·해동·조리한 음식은 추정하지 않아요. 자세한 출처는 "안전 규칙"에서 볼 수 있어요.'));
-    var lp = select([['always', '항상 확인 (권장)'], ['restricted', '제한이 등록된 경우에만']], S.settings.labelPolicy, { 'aria-label': '가공식품 라벨 확인 정책', onchange: function (e) { var v = e.target.value; mutate(function (st) { st.settings.labelPolicy = v; }); } });
-    rc.appendChild(field('가공식품 라벨 확인 요구', lp, '"제한이 등록된 경우에만"으로 바꾸면 알레르기·금기가 하나도 없는 동안은 라벨 확인 없이도 추천해요. 제한을 등록하면 자동으로 다시 요구해요. 라벨 확인은 새로 먹이는 가공식품의 성분을 알 수 있게 해 주므로 기본값은 항상 확인이에요.'));
+    var lp = select([['easy', '쓸 때 확인 (기본)'], ['strict', '넣을 때 확인 (엄격)']], S.settings.labelMode === 'strict' ? 'strict' : 'easy', { 'aria-label': '가공식품 라벨 확인 시점', onchange: function (e) { var v = e.target.value; mutate(function (st) { st.settings.labelMode = v; }); } });
+    rc.appendChild(field('가공식품 라벨 확인 시점', lp, '기본은 메뉴를 승인할 때 쓸 재료만 한 번 확인해요. 알레르기·금기를 등록하면 라벨 확인 전에는 자동으로 추천에서 빠져요. "넣을 때 확인"으로 바꾸면 라벨 확인 전 모든 가공식품을 보류해요.'));
     screen.appendChild(rc);
     screen.appendChild(h('h2', null, '기한 추정'));
     screen.appendChild(estCard);
@@ -1227,13 +1229,14 @@
     var box = h('div', { class: 'card' });
     var files = [];
     var list = h('div', { class: 'stack' });
-    var consent = checkRow('선택한 이미지가 Groq 서버로 전송되는 것에 동의해요', false, function () { sendBtn.disabled = !(files.length && consent.input.checked && S.settings.groqKey); });
+    var consent = checkRow('선택한 이미지가 Groq 서버로 전송되는 것에 동의해요 (한 번만 물어요)', !!S.settings.imgConsent, function () { sendBtn.disabled = !(files.length && consent.input.checked && S.settings.groqKey); });
     var sendBtn = btn('AI로 읽기', 'primary block', function () { readShots(); });
     sendBtn.disabled = true;
     var pick = h('input', { type: 'file', accept: 'image/*', multiple: true, 'aria-label': '주문 화면 스크린샷 선택', onchange: function () {
       files = Array.prototype.slice.call(pick.files, 0, 2).map(function (f) { return { file: f, top: 0, bottom: 0 }; });
       if (pick.files.length > 2) toast('한 번에 2장까지만 읽어요 (무료 한도 때문이에요)');
       drawList();
+      if (files.length && S.settings.imgConsent && S.settings.groqKey) readShots(); // 동의를 이미 한 경우 고르자마자 읽는다
     } });
     function drawList() {
       list.textContent = '';
@@ -1242,13 +1245,14 @@
         var top = h('input', { type: 'range', min: '0', max: '70', value: String(it.top), 'aria-label': '위에서 자르기', oninput: function () { it.top = +top.value; paint(); } });
         var bot = h('input', { type: 'range', min: '0', max: '70', value: String(it.bottom), 'aria-label': '아래에서 자르기', oninput: function () { it.bottom = +bot.value; paint(); } });
         function paint() { cropToCanvas(it.file, it.top, it.bottom, 480, cv); }
-        list.appendChild(h('div', { class: 'stack' }, cv, h('label', { class: 'small muted' }, '위에서 자르기 (주문자·주소·전화가 보이면 잘라 주세요)'), top, h('label', { class: 'small muted' }, '아래에서 자르기 (결제·카드 정보)'), bot));
+        list.appendChild(h('div', { class: 'stack' }, cv, h('details', null, h('summary', { class: 'small' }, '이름·주소·결제 부분 자르기 (자른 뒤 "AI로 읽기")'), h('label', { class: 'small muted' }, '위에서 자르기 (주문자·주소·전화)'), top, h('label', { class: 'small muted' }, '아래에서 자르기 (결제·카드 정보)'), bot)));
         paint();
       });
       sendBtn.disabled = !(files.length && consent.input.checked && S.settings.groqKey);
     }
     function readShots() {
       if (!S.settings.groqKey) { toast('설정에서 Groq 키를 먼저 넣어 주세요'); return; }
+      if (consent.input.checked && !S.settings.imgConsent) { S.settings.imgConsent = true; save(); }
       sendBtn.disabled = true; toast('AI가 읽는 중…');
       Promise.all(files.map(function (it) { return cropToDataUrl(it.file, it.top, it.bottom, 1280); })).then(function (urls) {
         var ctl = new AbortController(), timer = setTimeout(function () { ctl.abort(); }, 40000);
@@ -1282,7 +1286,7 @@
     }
     box.appendChild(h('h3', null, '스크린샷으로 읽기'));
     box.appendChild(h('p', { class: 'small muted' }, S.settings.groqKey
-      ? '주문 화면 스크린샷을 고르면 AI가 상품 줄을 읽어요. 이미지는 이 기기에서 자르고 줄여서(촬영 위치 정보 제거) 보내요. 이름·주소·전화·결제 부분은 위·아래로 잘라 주세요.'
+      ? '주문 화면 스크린샷을 고르면 AI가 상품 줄을 읽어요(처음 한 번만 동의). 이미지는 이 기기에서 줄여서(촬영 위치 정보 제거) 보내고, AI에게 이름·주소·결제 정보는 읽지 말라고 지시해요. 보이는 게 걱정되면 "자르기"를 쓰세요.'
       : '설정에서 Groq 키를 넣으면 스크린샷을 AI가 직접 읽어요. 키가 없어도 아래 글자 붙여넣기는 쓸 수 있어요.'));
     box.appendChild(pick); box.appendChild(list);
     if (S.settings.groqKey) { box.appendChild(consent.el); box.appendChild(sendBtn); }

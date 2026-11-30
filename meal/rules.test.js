@@ -12,16 +12,16 @@ function lot(o) { return Object.assign({ id: 'L' + Math.random(), name: '두부'
 t('정상 재고는 ok', () => assert.strictEqual(R.evaluateLot(lot({ name: '당근' }), base).state, 'ok'));
 t('기한 경과는 exclude', () => assert.strictEqual(R.evaluateLot(lot({ expiry: '2026-11-29' }), base).state, 'exclude'));
 t('기한 당일은 사용 가능·임박', () => { const e = R.evaluateLot(lot({ expiry: today }), base); assert.strictEqual(e.state, 'ok'); assert(e.soon); });
-t('기한 없음은 hold', () => assert.strictEqual(R.evaluateLot(lot({ expiry: '' }), base).state, 'hold'));
-t('가공식품 라벨 미확인은 hold', () => assert.strictEqual(R.evaluateLot(lot({ processed: true }), base).state, 'hold'));
+t('기한 없음은 쓸 때 확인(check)', () => assert.strictEqual(R.evaluateLot(lot({ expiry: '' }), base).state, 'check'));
+t('가공식품 라벨 미확인은 쓸 때 확인(check)', () => assert.strictEqual(R.evaluateLot(lot({ processed: true }), base).state, 'check'));
 t('가공식품 라벨 확인하면 ok', () => assert.strictEqual(R.evaluateLot(lot({ processed: true, labelChecked: true }), base).state, 'ok'));
-t('개봉 후 사용기한 미입력은 hold', () => assert.strictEqual(R.evaluateLot(lot({ openedDate: today }), base).state, 'hold'));
+t('개봉 후 사용기한 미입력은 쓸 때 확인(check)', () => assert.strictEqual(R.evaluateLot(lot({ openedDate: today }), base).state, 'check'));
 t('개봉 후 사용기한 입력하면 ok', () => assert.strictEqual(R.evaluateLot(lot({ openedDate: today, useBy: '2026-12-03' }), base).state, 'ok'));
 t('사용기한이 표시기한보다 빠르면 그쪽 적용', () => assert.strictEqual(R.evaluateLot(lot({ useBy: '2026-11-29' }), base).state, 'exclude'));
 t('위치 미확인은 hold', () => assert.strictEqual(R.evaluateLot(lot({ location: '' }), base).state, 'hold'));
 t('해동 이력 + 냉동은 hold', () => assert.strictEqual(R.evaluateLot(lot({ thawDate: today, location: 'freezer' }), base).state, 'hold'));
-t('조리 음식은 기한 입력 전 hold', () => assert.strictEqual(R.evaluateLot(lot({ cookedDate: today, expiry: '' }), base).state, 'hold'));
-t('입력 미확인(OCR)은 hold', () => assert.strictEqual(R.evaluateLot(lot({ verified: false }), base).state, 'hold'));
+t('조리 음식은 쓸 때 확인(check)', () => assert.strictEqual(R.evaluateLot(lot({ cookedDate: today, expiry: '' }), base).state, 'check'));
+t('입력 미확인(OCR)은 쓸 때 확인(check)', () => assert.strictEqual(R.evaluateLot(lot({ verified: false }), base).state, 'check'));
 t('사용 완료는 gone', () => assert.strictEqual(R.evaluateLot(lot({ status: 'used' }), base).state, 'gone'));
 t('12개월 미만 꿀 제외', () => assert.strictEqual(R.evaluateLot(lot({ name: '아카시아 꿀' }), Object.assign({}, base, { ageMonths: 11 })).state, 'exclude'));
 t('13개월 꿀은 이 규칙으로 제외하지 않음', () => assert.notStrictEqual(R.evaluateLot(lot({ name: '아카시아 꿀' }), base).state, 'exclude'));
@@ -62,10 +62,10 @@ t('재료 부족은 missing', () => {
   const lots = [lot({ name: '쌀' })];
   assert.strictEqual(R.evaluateRecipe(RECIPES[0], lots, evalAll(lots, ctx), ctx).state, 'missing');
 });
-t('재고가 확인 대기면 레시피도 hold', () => {
+t('쓸 때 확인 재고가 든 레시피는 check', () => {
   const ctx = Object.assign({}, base, { tried });
   const lots = [lot({ name: '쌀' }), lot({ name: '두부', expiry: '' }), lot({ name: '애호박' }), lot({ name: '당근' })];
-  assert.strictEqual(R.evaluateRecipe(RECIPES[0], lots, evalAll(lots, ctx), ctx).state, 'hold');
+  assert.strictEqual(R.evaluateRecipe(RECIPES[0], lots, evalAll(lots, ctx), ctx).state, 'check');
 });
 t('제한 식품이 든 레시피는 재고 유무와 무관하게 exclude', () => {
   const ctx = Object.assign({}, base, { tried, restrictions: [{ type: 'allergen', key: 'soy', kind: 'diagnosed' }] });
@@ -157,14 +157,31 @@ function t2() {
   console.log('ok - 냉장고 온도: 4℃ 이하 정상, 초과 시 보류, 냉동 -18℃ 기준, 실온 제외');
 })();
 (function () {
-  const none = { today, ageMonths: 13, restrictions: [], tried: [], labelPolicy: 'restricted' };
-  assert.strictEqual(R.evaluateLot(lot({ processed: true }), none).state, 'ok');           // 제한 없음 + restricted → 라벨 요구 안 함
+  const none = { today, ageMonths: 13, restrictions: [], tried: [] };
+  assert.strictEqual(R.evaluateLot(lot({ processed: true }), none).state, 'check');                   // 기본(쉬운 모드): 제한 없으면 쓸 때 확인
   const withR = { ...none, restrictions: [{ type: 'text', text: '땅콩', kind: 'suspected' }] };
-  assert.strictEqual(R.evaluateLot(lot({ processed: true }), withR).state, 'hold');         // 제한 등록되면 다시 요구
-  assert.strictEqual(R.evaluateLot(lot({ processed: true }), { ...none, labelPolicy: 'always' }).state, 'hold');
+  assert.strictEqual(R.evaluateLot(lot({ processed: true }), withR).state, 'hold');                   // 제한이 등록되면 라벨 확인 전 추천 안 함
+  assert.strictEqual(R.evaluateLot(lot({ processed: true }), { ...none, labelMode: 'strict' }).state, 'hold');  // 엄격 모드
   const dis = { ...none, restrictions: [{ type: 'text', text: '두부', kind: 'dislike' }] };
-  assert.strictEqual(R.evaluateLot(lot({ processed: true }), dis).state, 'ok');             // 비선호는 제한이 아님
-  console.log('ok - 라벨 정책: 기본 always / restricted는 제한 등록 시 자동 강화');
+  assert.strictEqual(R.evaluateLot(lot({ processed: true }), dis).state, 'check');                   // 비선호는 제한이 아님
+  assert.strictEqual(R.evaluateLot(lot({ processed: true, labelChecked: true }), none).state, 'ok');
+  console.log('ok - 라벨: 기본은 쓸 때 확인, 제한 등록·엄격 모드면 먼저 확인(hold)');
+})();
+(function () {
+  const c = { today, ageMonths: 13, restrictions: [], tried: [] };
+  // 오늘 이미 확인했으면 다시 묻지 않는다(checkedOn). 내일은 다시 묻는다.
+  assert.strictEqual(R.evaluateLot(lot({ expiry: '', processed: true, checkedOn: today }), c).state, 'ok');
+  assert.strictEqual(R.evaluateLot(lot({ expiry: '', processed: true, checkedOn: R.addDays(today, -1) }), c).state, 'check');
+  // 확인해도 위험 신호는 못 지운다: 기한 경과·온도·제한
+  assert.strictEqual(R.evaluateLot(lot({ expiry: R.addDays(today, -1), checkedOn: today }), c).state, 'exclude');
+  assert.strictEqual(R.evaluateLot(lot({ expiry: '', checkedOn: today }), { ...c, temps: { fridge: { temp: 8 } } }).state, 'hold');
+  assert.strictEqual(R.evaluateLot(lot({ name: '우유', expiry: '', checkedOn: today }), { ...c, restrictions: [{ type: 'allergen', key: 'milk', kind: 'diagnosed' }] }).state, 'exclude');
+  // 레시피: 쓸 때 확인 재고가 든 메뉴는 추천하되 state=check, 확인 대상 목록을 돌려준다
+  const lots = [lot({ name: '쌀' }), lot({ name: '두부', expiry: '' }), lot({ name: '애호박' }), lot({ name: '당근' })];
+  const ctx2 = { ...c, tried: ['쌀', '두부', '애호박', '당근'].map(name => ({ name, status: 'ok' })) };
+  const r = R.evaluateRecipe(RECIPES[0], lots, evalAll(lots, ctx2), ctx2);
+  assert.strictEqual(r.state, 'check'); assert.deepStrictEqual(r.checkItems.map(x => x.label), ['두부']);
+  console.log('ok - 쓸 때 확인: 오늘 확인하면 통과, 위험 신호는 확인으로 못 지움, 메뉴는 check로 추천');
 })();
 (function () {
   const c13 = { today, ageMonths: 13, restrictions: [], tried: [] };
@@ -207,9 +224,9 @@ function t2() {
   assert.strictEqual(R.estimateShelf(meat({ location: 'room' })), null);
   assert.strictEqual(R.estimateShelf(meat({ purchaseDate: '' })), null);
   // 추정 대상이 아니면 여전히 기한 입력 필요(hold)
-  assert.strictEqual(R.evaluateLot(meat({ name: '애호박' }), c).state, 'hold');
+  assert.strictEqual(R.evaluateLot(meat({ name: '애호박' }), c).state, 'check');
   // 설정에서 끄면 추정 안 함
-  assert.strictEqual(R.evaluateLot(meat(), { ...c, estimateExpiry: false }).state, 'hold');
+  assert.strictEqual(R.evaluateLot(meat(), { ...c, estimateExpiry: false }).state, 'check');
   // 냉장고 온도 초과면 추정 기한이 있어도 보류
   assert.strictEqual(R.evaluateLot(meat(), { ...c, temps: { fridge: { temp: 7 } } }).state, 'hold');
   // 매장 감지
@@ -255,9 +272,9 @@ function t2() {
   // 채소 기본값: 설정 시 받은 날 + 5일, 미설정(0)이면 확인 필요
   let e = R.evaluateLot(v('애호박'), c);
   assert.strictEqual(e.state, 'ok'); assert(e.estimated); assert.strictEqual(e.expiryDate, R.addDays(today, 5));
-  assert.strictEqual(R.evaluateLot(v('애호박'), { ...c, produceDays: 0 }).state, 'hold');
+  assert.strictEqual(R.evaluateLot(v('애호박'), { ...c, produceDays: 0 }).state, 'check');
   assert(R.isProduce('무') && R.isProduce('국산 당근 500g') && !R.isProduce('두부') && !R.isProduce('무항생제 닭가슴살'));
-  assert.strictEqual(R.evaluateLot(v('냉동 애호박', { location: 'freezer' }), c).state, 'hold');  // 냉동 채소는 추정 안 함
+  assert.strictEqual(R.evaluateLot(v('냉동 애호박', { location: 'freezer' }), c).state, 'check');  // 냉동 채소는 추정 안 함
   // 공식 자료가 있는 품목이 채소 기본값보다 우선(소고기는 2일)
   assert.strictEqual(R.estimateShelf(v('소고기 당근 볶음용'), { produceDays: 5 }).days, 2);
   // 가공식품 채소(예: 당근 주스)는 기본값 미적용
@@ -270,7 +287,7 @@ function t2() {
   const rec = (days) => { h = R.recordShelf(h, v({ purchaseDate: '2026-11-01', expiry: R.addDays('2026-11-01', days) })); };
   rec(10); rec(12);
   const c = (history) => ({ today, ageMonths: 13, restrictions: [], tried: [], shelfHistory: history, temps: {} });
-  assert.strictEqual(R.evaluateLot(v(), c(h)).state, 'hold');                 // 기록 2번: 아직 추정 안 함
+  assert.strictEqual(R.evaluateLot(v(), c(h)).state, 'check');                 // 기록 2번: 아직 추정 안 함
   rec(9);                                                                      // 3번째 기록
   let e = R.evaluateLot(v(), c(h));
   assert.strictEqual(e.state, 'ok'); assert(e.estimated); assert.strictEqual(e.expiryDate, R.addDays(today, 9));   // 가장 짧은 9일
@@ -279,7 +296,7 @@ function t2() {
   assert.strictEqual(R.estimateShelf(v({ name: '풀무원 국산 두부 500g' }), { history: h }).days, 9);
   assert.strictEqual(R.estimateShelf(v({ name: '연두부' }), { history: h }), null);
   // 끄면 추정 안 함 / 포장 날짜 입력하면 그 값 우선
-  assert.strictEqual(R.evaluateLot(v(), { ...c(h), learnShelf: false }).state, 'hold');
+  assert.strictEqual(R.evaluateLot(v(), { ...c(h), learnShelf: false }).state, 'check');
   assert(!R.evaluateLot(v({ expiry: R.addDays(today, 20) }), c(h)).estimated);
   // 비정상 기록(음수·너무 큼)은 무시
   assert.deepStrictEqual(R.recordShelf({}, v({ purchaseDate: '2026-11-10', expiry: '2026-11-01' })), {});
