@@ -143,3 +143,39 @@ function t2() {
   assert.deepStrictEqual(rows.map(r => r.name), ['쌀', '무']);
   console.log('ok - 한 글자 식품명(쌀·무)은 가격·수량이 있으면 인식');
 })();
+(function () {
+  const fridge = (temp) => ({ today, ageMonths: 13, restrictions: [], tried: [], temps: { fridge: { temp }, freezer: { temp: -20 } } });
+  const L = (o) => lot(o);
+  assert.strictEqual(R.evaluateLot(L({}), fridge(3)).state, 'ok');
+  assert.strictEqual(R.evaluateLot(L({}), fridge(4)).state, 'ok');
+  assert.strictEqual(R.evaluateLot(L({}), fridge(4.5)).state, 'hold');
+  assert(R.evaluateLot(L({}), fridge(4.5)).reasons.some(r => r.code === 'temp' && /5℃/.test(r.text)));
+  assert.strictEqual(R.evaluateLot(L({}), fridge(8)).state, 'hold');
+  assert.strictEqual(R.evaluateLot(L({ location: 'freezer' }), { ...fridge(3), temps: { freezer: { temp: -15 } } }).state, 'hold');
+  assert.strictEqual(R.evaluateLot(L({ location: 'freezer' }), { ...fridge(3), temps: { freezer: { temp: -18 } } }).state, 'ok');
+  assert.strictEqual(R.evaluateLot(L({ location: 'room' }), fridge(20)).state, 'ok');
+  console.log('ok - 냉장고 온도: 4℃ 이하 정상, 초과 시 보류, 냉동 -18℃ 기준, 실온 제외');
+})();
+(function () {
+  const none = { today, ageMonths: 13, restrictions: [], tried: [], labelPolicy: 'restricted' };
+  assert.strictEqual(R.evaluateLot(lot({ processed: true }), none).state, 'ok');           // 제한 없음 + restricted → 라벨 요구 안 함
+  const withR = { ...none, restrictions: [{ type: 'text', text: '땅콩', kind: 'suspected' }] };
+  assert.strictEqual(R.evaluateLot(lot({ processed: true }), withR).state, 'hold');         // 제한 등록되면 다시 요구
+  assert.strictEqual(R.evaluateLot(lot({ processed: true }), { ...none, labelPolicy: 'always' }).state, 'hold');
+  const dis = { ...none, restrictions: [{ type: 'text', text: '두부', kind: 'dislike' }] };
+  assert.strictEqual(R.evaluateLot(lot({ processed: true }), dis).state, 'ok');             // 비선호는 제한이 아님
+  console.log('ok - 라벨 정책: 기본 always / restricted는 제한 등록 시 자동 강화');
+})();
+(function () {
+  const c13 = { today, ageMonths: 13, restrictions: [], tried: [] };
+  assert(R.scanRecipeText('방울토마토를 올린다', c13).some(x => x.code === 'texture'));
+  assert(R.scanRecipeText('떡을 넣는다', c13).some(x => x.code === 'texture'));
+  assert(R.scanRecipeText('소시지를 볶는다', c13).some(x => x.code === 'texture'));
+  assert(R.scanRecipeText('고춧가루를 뿌린다', c13).some(x => x.code === 'seasoning'));
+  assert.deepStrictEqual(R.scanRecipeText('방울토마토', { today, ageMonths: 48, restrictions: [], tried: [] }).filter(x => x.code === 'texture'), []);
+  const g13 = R.guideFor(13), g20 = R.guideFor(20);
+  assert(g13.some(g => /0\.7~1cm/.test(g.text)) && !g20.some(g => /0\.7~1cm/.test(g.text)));
+  assert(g13.every(g => R.SRC[g.src]), '모든 안내에 출처가 있어야 함');
+  assert(R.sizeHintFor(13).length > 0);
+  console.log('ok - 월령별 안내: 13개월에는 완료기(0.7~1cm), 20개월에는 제외. 모든 문장에 출처');
+})();

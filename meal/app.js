@@ -34,7 +34,8 @@
       child: { nick: '', birth: '', texture: '' },
       restrictions: [], restrictionsReviewed: false, tried: [], lots: [], aliases: {},
       candidates: [], plan: {}, logs: [], reactions: [], lastPrompt: null,
-      settings: { groqKey: '', obsDays: 3, notify: false, lastNotified: '' }
+      temps: [], createdAt: new Date().toISOString(),
+      settings: { groqKey: '', obsDays: 3, notify: false, lastNotified: '', tempEveryDays: 7, labelPolicy: 'always', backupEveryDays: 7, lastBackup: '', backupSnooze: '', persisted: false }
     };
   }
   var S = load();
@@ -61,8 +62,22 @@
   function today() { return R.ymd(new Date()); }
   function mutate(fn) { fn(S); save(); render(); }
 
+  function latestTemp(loc) {
+    var arr = S.temps.filter(function (t) { return t.loc === loc; }).sort(function (a, b) { return a.at < b.at ? 1 : a.at > b.at ? -1 : 0; });
+    return arr[0] || null;
+  }
   function ctx() {
-    return { today: today(), ageMonths: S.child.birth ? R.ageMonths(S.child.birth, today()) : null, restrictions: S.restrictions, tried: S.tried };
+    return {
+      today: today(), ageMonths: S.child.birth ? R.ageMonths(S.child.birth, today()) : null, restrictions: S.restrictions, tried: S.tried,
+      temps: { fridge: latestTemp('fridge'), freezer: latestTemp('freezer') }, labelPolicy: S.settings.labelPolicy
+    };
+  }
+  function agoText(iso) {
+    var ms = Date.now() - new Date(iso).getTime();
+    var h = Math.floor(ms / 3600000);
+    if (h < 1) return '방금';
+    if (h < 24) return h + '시간 전';
+    return Math.floor(h / 24) + '일 전';
   }
   function activeLots() { return S.lots.filter(function (l) { return l.status !== 'used' && l.status !== 'discarded' && l.qty > 0; }); }
   function evalLots() {
@@ -229,6 +244,11 @@
     if (expired.length) out.push({ level: 'danger', text: '기한이 지난 재고 ' + expired.length + '개: ' + expired.slice(0, 3).join(', ') + ' — 폐기 여부를 확인하세요.', go: 'stock' });
     if (soon.length) out.push({ level: 'warn', text: '기한 임박: ' + soon.slice(0, 3).join(', '), go: 'stock' });
     if (hold) out.push({ level: 'warn', text: '확인 대기 재고 ' + hold + '개는 확인 전까지 추천에서 빠집니다.', go: 'stock' });
+    [['fridge', '냉장고', 4], ['freezer', '냉동고', -18]].forEach(function (z) {
+      var t = latestTemp(z[0]), has = activeLots().some(function (l) { return l.location === z[0]; });
+      if (t && t.temp > z[2]) out.push({ level: 'danger', text: z[1] + ' 온도 ' + t.temp + '℃ (' + agoText(t.at) + ' 측정) — 기준(' + z[2] + '℃ 이하) 초과. 다시 측정해 입력하세요. 그 전까지 ' + LOC[z[0]] + ' 재고는 확인 필요로 보류돼요.', go: 'stock' });
+      else if (has && (!t || (Date.now() - new Date(t.at).getTime()) / 86400000 > S.settings.tempEveryDays)) out.push({ level: 'warn', text: t ? z[1] + ' 온도를 ' + Math.floor((Date.now() - new Date(t.at).getTime()) / 86400000) + '일째 기록하지 않았어요.' : z[1] + ' 온도를 아직 기록하지 않았어요. 내부 온도계로 측정해 입력하세요.', go: 'stock' });
+    });
     Object.keys(S.plan).forEach(function (d) {
       if (d < c.today || R.daysBetween(c.today, d) > 2) return;
       SLOTS.forEach(function (sl) {
@@ -273,7 +293,13 @@
   function renderToday() {
     var c = ctx();
     var age = c.ageMonths == null ? '' : ' · ' + c.ageMonths + '개월';
-    screen.appendChild(head('오늘', fmtDate(c.today) + age));
+    screen.appendChild(head('오늘', fmtDate(c.today) + age, btn('먹이는 방법', 'small', guideSheet)));
+    var bd = backupDue();
+    if (bd != null && S.settings.backupSnooze !== c.today) {
+      screen.appendChild(h('div', { class: 'card warn' }, h('h3', null, '백업할 때가 됐어요'),
+        h('p', { class: 'small' }, S.settings.lastBackup ? '마지막 백업이 ' + bd + '일 전이에요.' : '아직 백업한 적이 없어요. 휴대폰을 바꾸거나 앱 데이터가 지워지면 기록이 사라질 수 있어요.'),
+        h('div', { class: 'btn-row' }, btn('지금 백업', 'primary', exportData), btn('내일 알려줘', '', function () { mutate(function (st) { st.settings.backupSnooze = today(); }); }))));
+    }
 
     if (!S.restrictionsReviewed && !S.restrictions.length) {
       screen.appendChild(h('div', { class: 'card warn' }, h('h3', null, '알레르기·금기를 먼저 확인해 주세요'),
@@ -375,7 +401,7 @@
       }))));
       b.appendChild(h('div', { class: 'card' }, h('h3', null, '조리 순서'), h('ol', { style: 'padding-left:20px' }, rc.steps.map(function (st) { return h('li', { style: 'margin:6px 0' }, st); }))));
       b.appendChild(h('div', { class: 'card' }, h('h3', null, '검사 결과'),
-        h('p', { class: 'small' }, '질감: ' + (TEXTURES[S.child.texture] || '미설정') + ' (보호자 설정) — 월령으로 자동 결정하지 않아요.'),
+        h('p', { class: 'small' }, '질감: ' + (TEXTURES[S.child.texture] || '미설정') + ' (보호자 설정) — 월령으로 자동 결정하지 않아요. 개월 구간별 크기·질감 안내는 아래에서 볼 수 있어요.'), btn('크기·질감 안내 보기', 'small', guideSheet),
         x.ev.newFoods.length ? h('p', { class: 'small' }, '새 식품: ' + x.ev.newFoods.join(', ')) : h('p', { class: 'small' }, '새 식품 없음'),
         x.ev.reasons.length ? h('ul', { class: 'small' }, x.ev.reasons.map(function (r) { return h('li', null, r.text); })) : h('p', { class: 'small' }, '앱 규칙에 걸린 항목 없음 (안전 보증 아님)'),
         h('p', { class: 'small muted' }, '규칙 버전 ' + R.RULESET.version)));
@@ -439,7 +465,7 @@
         el.appendChild(h('div', { class: 'card' }, h('h3', null, '재료'), h('ul', { class: 'list' }, p.ingredients.map(function (i) { return h('li', null, i.label + (i.amount ? ' · ' + i.amount : '')); }))));
         var nf = p.ingredients.filter(function (i) { return !R.foodTried(i.label, newF); }).map(function (i) { return i.label; });
         el.appendChild(h('div', { class: 'card' }, h('h3', null, '조리 전 확인'), h('ul', { class: 'small' },
-          h('li', null, '질감: ' + (TEXTURES[S.child.texture] || '미설정') + ' (보호자 설정). 크기와 무르기를 맞춰 주세요.'),
+          h('li', null, '질감: ' + (TEXTURES[S.child.texture] || '미설정') + ' (보호자 설정). 크기와 무르기를 맞춰 주세요. ', h('button', { type: 'button', class: 'btn ghost small', onclick: guideSheet }, '크기 안내')),
           h('li', null, '소금·설탕·간장 등으로 간하지 않아요.'),
           h('li', null, '먹이기 전에 온도를 확인하세요.'),
           nf.length ? h('li', null, '새 식품(' + nf.join(', ') + '): 오늘부터 ' + S.settings.obsDays + '일간 반응을 관찰해요.') : null)));
@@ -545,7 +571,7 @@
         var oks = activeLots().filter(function (l) { return evals[l.id].state === 'ok'; });
         if (!oks.length) { out.value = ''; info.textContent = '사용 가능한 재료가 없어요. 재고의 "확인 필요" 항목을 먼저 처리하세요.'; return; }
         var map = {}, allowed = oks.map(function (l, i) { var code = 'I' + (i + 1); map[code] = l.id; return { code: code, name: l.name + (l.size ? ' ' + l.size : ''), qty: Math.round(l.qty * 10) / 10, unit: l.unit, location: LOC[l.location], days: evals[l.id].days }; });
-        out.value = R.buildRecipePrompt({ ageMonths: c.ageMonths == null ? '?' : c.ageMonths, textureLabel: TEXTURES[S.child.texture] || '보호자 미설정', allowed: allowed, triedNames: S.tried.filter(function (t) { return t.status !== 'reaction'; }).map(function (t) { return t.name; }), recent: recentMealNames(7), count: count, maxMinutes: mins });
+        out.value = R.buildRecipePrompt({ ageMonths: c.ageMonths == null ? '?' : c.ageMonths, textureLabel: TEXTURES[S.child.texture] || '보호자 미설정', allowed: allowed, triedNames: S.tried.filter(function (t) { return t.status !== 'reaction'; }).map(function (t) { return t.name; }), recent: recentMealNames(7), count: count, maxMinutes: mins, sizeHint: R.sizeHintFor(c.ageMonths) });
         S.lastPrompt = { at: new Date().toISOString(), codes: map }; save();
         info.textContent = '재료 ' + oks.length + '가지. 아이 이름·생년월일·알레르기 정보는 포함하지 않았어요.';
       }
@@ -604,6 +630,7 @@
   function renderStock() {
     var evals = evalLots(), lots = activeLots();
     screen.appendChild(head('재고', lots.length + '개 품목', btn('+ 추가', 'primary small', addMenu)));
+    screen.appendChild(tempCard());
     var counts = { hold: 0, soon: 0, expired: 0 };
     lots.forEach(function (l) { var e = evals[l.id]; if (e.state === 'hold') counts.hold++; if (e.soon) counts.soon++; if (e.expired) counts.expired++; });
     var fs = [['all', '전체'], ['fridge', '냉장'], ['freezer', '냉동'], ['room', '실온'], ['hold', '확인 필요 ' + counts.hold], ['soon', '임박 ' + counts.soon], ['expired', '기한 경과 ' + counts.expired]];
@@ -646,16 +673,25 @@
     });
   }
 
-  function orderSheet() {
+  function orderSheet(prefill) {
     openSheet('장보기 내역 가져오기', function (b, s) {
       var ta = h('textarea', { rows: '8', placeholder: '여기에 붙여넣기', 'aria-label': '주문내역 텍스트' });
+      if (typeof prefill === 'string') ta.value = prefill;
       b.appendChild(h('div', { class: 'card' }, h('h3', null, '붙여넣는 방법'), h('ol', { class: 'small', style: 'padding-left:18px' },
         h('li', null, '쿠팡·오아시스·네이버 앱에서 주문 상세 화면을 스크린샷으로 찍어요.'),
         h('li', null, 'iPhone: 사진에서 글자를 길게 눌러 "복사" · Android: Google 렌즈(또는 삼성 기본 기능)로 텍스트 복사.'),
         h('li', null, '또는 주문 확인 알림톡·이메일 글을 복사해요.'),
         h('li', null, '아래에 붙여넣고 "정리하기"를 눌러요.')), h('p', { class: 'small muted' }, '주소·전화·카드·결제 줄은 정리 전에 자동으로 지워요. 쇼핑몰 비밀번호는 필요하지 않아요.')));
-      b.appendChild(h('div', { class: 'field' }, h('label', { for: 'ordta' }, '주문 내용'), (ta.id = 'ordta', ta)));
       var review = h('div', { class: 'stack' });
+      b.appendChild(shotSection(function (rows, via) { showRows(rows, via); }));
+      b.appendChild(btn('클립보드의 글자 붙여넣기', 'block', function () {
+        if (!navigator.clipboard || !navigator.clipboard.readText) { toast('이 브라우저는 자동 붙여넣기를 지원하지 않아요. 아래 칸에 직접 붙여넣어 주세요'); return; }
+        navigator.clipboard.readText().then(function (t) {
+          if (!t.trim()) { toast('클립보드가 비어 있어요'); return; }
+          ta.value = t; showRows(R.parseOrderText(t, S.aliases), '클립보드에서 가져옴 · 기기에서 정리');
+        }, function () { toast('붙여넣기 권한이 없어요. 아래 칸에 직접 붙여넣어 주세요'); });
+      }));
+      b.appendChild(h('div', { class: 'field' }, h('label', { for: 'ordta' }, '또는 글자로 붙여넣기'), (ta.id = 'ordta', ta)));
       function showRows(rows, via) {
         review.textContent = '';
         if (!rows.length) { review.appendChild(h('p', { class: 'muted' }, '상품 줄을 찾지 못했어요. 상품명이 있는 줄만 붙여넣어 보세요.')); return; }
@@ -696,6 +732,7 @@
         showRows(R.parseOrderText(ta.value, S.aliases), '기기에서 정리');
       }), S.settings.groqKey ? btn('AI로 정리', '', function () { aiParse(ta.value, showRows, s); }) : null));
       b.appendChild(review);
+      if (typeof prefill === 'string' && prefill.trim()) showRows(R.parseOrderText(prefill, S.aliases), '단축어로 가져옴 · 기기에서 정리');
     });
   }
 
@@ -717,11 +754,7 @@
       clearTimeout(timer);
       var j = R.extractJson(data.choices && data.choices[0] && data.choices[0].message && data.choices[0].message.content);
       if (!j || !Array.isArray(j.items)) throw new Error('형식 오류');
-      var rows = j.items.map(function (it) {
-        var name = String(it.name || '').trim(); if (name.length < 2) return null;
-        var key = R.normalizeName(name), alias = S.aliases[key];
-        return { raw: name, name: alias ? alias.name : name, brand: String(it.brand || ''), qty: Math.max(0, Number(it.qty) || 1), size: String(it.size || ''), status: ['cancelled', 'substituted'].indexOf(it.status) >= 0 ? it.status : 'normal', confidence: alias ? 'high' : 'mid', alias: alias || null, key: key };
-      }).filter(Boolean);
+      var rows = itemsToRows(j.items);
       showRows(rows, 'AI로 정리 (결과는 반드시 확인하세요)');
     }).catch(function () {
       clearTimeout(timer);
@@ -843,6 +876,7 @@
       });
     }
     screen.appendChild(h('div', { class: 'btn-row' }, btn('먹은 것 기록', 'primary', mealSheet), btn('반응 기록', '', function () { reactionSheet(''); })));
+    screen.appendChild(h('div', { class: 'btn-row' }, btn('병원 상담용 요약', '', summarySheet)));
     screen.appendChild(h('h2', null, '최근 기록'));
     var items = S.logs.map(function (l) { return { date: l.date, kind: 'meal', l: l, id: l.id }; }).concat(S.reactions.map(function (r) { return { date: r.date, kind: 'reaction', l: r, id: r.id }; }))
       .sort(function (a, c) { return a.date < c.date ? 1 : a.date > c.date ? -1 : 0; }).slice(0, 20);
@@ -880,6 +914,11 @@
       b.appendChild(h('div', { class: 'card' }, h('h3', null, '아나필락시스 응급처치 (질병관리청)'),
         h('ol', { style: 'padding-left:20px' }, ['가능한 원인을 제거하거나 중단합니다.', '평평한 곳에 눕히고 의식·맥박·호흡을 확인합니다.', '119에 신속히 연락하고 주변에 도움을 요청합니다.', '자가주사용 에피네프린이 있으면 허벅지 바깥쪽에 근육주사합니다.', '다리를 올려 심장과 뇌로 가는 혈액을 유지합니다.', '증상이 좋아져도 2차 반응이 올 수 있으니 반드시 응급실로 갑니다.'].map(function (x) { return h('li', { style: 'margin:6px 0' }, x); })),
         h('p', { class: 'small muted' }, '응급처치 뒤 6~12시간 이내에 후기 반응이 나타날 수 있어요.'), srcLink('kdcaAnaphylaxis')));
+      b.appendChild(h('div', { class: 'card danger' }, h('h3', null, '음식이 목에 걸렸을 때 (질식)'),
+        h('p', { class: 'small' }, '아이가 말을 못 하고, 얼굴이 자주색으로 변하거나 헐떡거리는 소리를 내면 기도가 막혔다고 의심하고 즉시 119에 신고한 뒤 119의 지시에 따라 응급처치를 합니다.'),
+        h('p', { class: 'small' }, h('strong', null, '영유아: '), '① 얼굴을 아래로 향하게 하고 손 아랫부분으로 등을 5회 두드림 ② 얼굴을 위로 향하게 하고 가슴 중앙을 중지와 약지로 깊게 5번 누름 ③ 이물질이 나올 때까지 두 동작을 반복'),
+        h('p', { class: 'small' }, h('strong', null, '유아: '), '① 보호자가 무릎을 세워 허벅지에 아이를 엎드리게 함 ② 등을 두드리거나 명치를 압박'),
+        h('p', { class: 'small' }, '손가락을 입에 넣으면 절대 안 됩니다. 아이의 월령에 맞는 방법은 119 안내를 따르세요.'), srcLink('mfdsChokeGuide')));
       b.appendChild(h('p', { class: 'small muted' }, '이 앱은 진단하지 않아요. 증상이 가볍더라도 반복되면 먹은 음식과 시간을 기록해 의료진과 상담하세요.'));
     });
   }
@@ -932,6 +971,9 @@
       rc.appendChild(ul);
     }
     rc.appendChild(h('div', { class: 'btn-row' }, btn('추가', 'primary', function () { restrictionSheet(); })));
+    rc.appendChild(h('p', { class: 'small muted', style: 'margin-top:10px' }, '아직 반응이 없다면 비워 두세요. 새 음식을 먹고 이상이 생기면 기록 탭의 "반응 기록"이 그 음식을 자동으로 이 목록에 넣고 추천에서 빼요. 의료진 진단을 받으면 구분을 "진단된 알레르기"로 바꿀 수 있어요.'));
+    var lp = select([['always', '항상 확인 (권장)'], ['restricted', '제한이 등록된 경우에만']], S.settings.labelPolicy, { 'aria-label': '가공식품 라벨 확인 정책', onchange: function (e) { var v = e.target.value; mutate(function (st) { st.settings.labelPolicy = v; }); } });
+    rc.appendChild(field('가공식품 라벨 확인 요구', lp, '"제한이 등록된 경우에만"으로 바꾸면 알레르기·금기가 하나도 없는 동안은 라벨 확인 없이도 추천해요. 제한을 등록하면 자동으로 다시 요구해요. 라벨 확인은 새로 먹이는 가공식품의 성분을 알 수 있게 해 주므로 기본값은 항상 확인이에요.'));
     screen.appendChild(rc);
 
     screen.appendChild(h('h2', null, '먹어본 식품'));
@@ -943,6 +985,8 @@
     tc.appendChild(h('div', { class: 'row', style: 'margin-top:10px' }, add, btn('추가', 'small', function () { var v = add.value.trim(); if (v) mutate(function (s) { if (!R.foodTried(v, s.tried)) s.tried.push({ name: v, first: '', status: 'ok' }); }); })));
     screen.appendChild(tc);
 
+    screen.appendChild(h('h2', null, '먹이는 방법'));
+    screen.appendChild(h('div', { class: 'card' }, h('p', { class: 'small' }, '개월 구간별 크기·질감·조리·먹이는 방법을 공식 자료 문장과 출처로 보여줘요.'), btn('월령별 가이드 보기', 'block', guideSheet)));
     screen.appendChild(h('h2', null, '안전 규칙'));
     screen.appendChild(h('div', { class: 'card' }, h('p', { class: 'small' }, '추천과 재고 판정에 쓰는 규칙과 출처예요. 규칙 버전 ' + R.RULESET.version + ' · 확인일 ' + R.RULESET.checkedOn), btn('규칙과 출처 보기', 'block', rulesSheet)));
 
@@ -959,11 +1003,18 @@
       } else mutate(function (s) { s.settings.notify = false; });
     });
     screen.appendChild(h('div', { class: 'card' }, notifyOn.el, h('p', { class: 'small muted' }, '앱이 꺼져 있을 때의 알림은 아직 지원하지 않아요. 앱을 열면 경고가 오늘 화면에 표시돼요.'),
+      field('냉장고 온도 기록 알림 주기', select([['3', '3일'], ['7', '7일'], ['14', '14일']], String(S.settings.tempEveryDays), { 'aria-label': '온도 기록 알림 주기', onchange: function (e) { var v = +e.target.value; mutate(function (st) { st.settings.tempEveryDays = v; }); } }), '재고가 있는 보관 위치의 온도를 이 기간 넘게 기록하지 않으면 알려줘요. 기간은 앱 설정값이에요.'),
       field('새 식품 관찰 기간(일)', select([['3', '3일'], ['5', '5일'], ['7', '7일']], String(S.settings.obsDays), { onchange: function (e) { var v = +e.target.value; mutate(function (s) { s.settings.obsDays = v; }); } }), '질병관리청은 약 3~7일 관찰을 안내해요.')));
 
     screen.appendChild(h('h2', null, '가족 공유·백업'));
+    var every = select([['0', '알림 끄기'], ['3', '3일마다'], ['7', '7일마다'], ['14', '14일마다'], ['30', '30일마다']], String(S.settings.backupEveryDays), { 'aria-label': '백업 알림 주기', onchange: function (e) { var v = +e.target.value; mutate(function (st) { st.settings.backupEveryDays = v; }); } });
     screen.appendChild(h('div', { class: 'card' }, h('p', { class: 'small muted' }, '두 휴대폰 사이의 실시간 동기화는 이 버전에 없어요(서버가 필요해요). 지금은 백업 파일로 옮기고, 식단은 공유 기능으로 보낼 수 있어요.'),
-      h('div', { class: 'btn-row' }, btn('백업 내보내기', '', exportData), btn('백업 가져오기', '', importSheet))));
+      h('p', { class: 'small' }, S.settings.lastBackup ? '마지막 백업: ' + agoText(S.settings.lastBackup) : '아직 백업한 적이 없어요.'),
+      h('div', { class: 'btn-row' }, btn('백업 내보내기', 'primary', exportData), btn('백업 가져오기', '', importSheet)),
+      h('div', { style: 'margin-top:12px' }, field('백업 알림 주기', every, '앱을 열 때 오늘 화면에 알려줘요. 공유 시트에서 "파일에 저장"을 고르면 iCloud Drive에 저장할 수 있어요.')),
+      btn('달력에 반복 백업 알림 추가', 'block', icsReminder),
+      h('p', { class: 'small muted', style: 'margin-top:8px' }, '앱을 열지 않아도 달력이 알려줘요. 홈 화면에 설치한 앱에서 파일이 열리는지는 기기에서 확인이 필요해요.'),
+      h('p', { class: 'small muted' }, '저장 공간 보호: ' + (S.settings.persisted ? '요청이 허용됐어요.' : '허용되지 않았거나 확인하지 못했어요. 브라우저가 공간이 부족할 때 앱 데이터를 지울 수 있으니 정기 백업을 꼭 해 주세요.'))));
     screen.appendChild(h('div', { class: 'card' }, h('h3', null, '데이터 삭제'), h('p', { class: 'small muted' }, '이 기기에 저장된 모든 정보를 지워요.'), btn('모두 삭제', 'danger block', function () { confirmSheet('모두 삭제할까요?', '프로필, 재고, 기록이 모두 지워지고 되돌릴 수 없어요. 먼저 백업을 내보내는 걸 권해요.', '삭제', function () { try { localStorage.removeItem(KEY); } catch (e) { /* 무시 */ } S = defaults(); render(); profileSheet(true); }, true); })));
   }
 
@@ -974,7 +1025,7 @@
       var tex = select([['', '선택하세요']].concat(Object.keys(TEXTURES).map(function (k) { return [k, TEXTURES[k]]; })), S.child.texture);
       var me = inp('text', S.deviceName, { placeholder: '예: 엄마' });
       b.appendChild(field('아이 별명', nick)); b.appendChild(field('생년월일', birth, '월령 계산에만 쓰고 외부로 보내지 않아요.'));
-      b.appendChild(field('지금 먹는 질감', tex, '월령으로 정하지 않고 실제로 먹는 질감을 보호자가 골라 주세요. 언제든 바꿀 수 있어요.'));
+      b.appendChild(field('지금 먹는 질감', tex, '월령으로 정하지 않고 실제로 먹는 질감을 보호자가 골라 주세요. 월령별 크기·질감 안내는 저장 후 "먹이는 방법"에서 볼 수 있어요.'));
       b.appendChild(field('이 기기 사용자 이름', me, '식단 승인 기록에 표시돼요.'));
       var tried = (S.tried || []).map(function (t) { return t.name; });
       var tc = h('div', { class: 'chips' });
@@ -1012,6 +1063,7 @@
       b.appendChild(field('구분', kind, '진단·의심·상담 필요·금기는 추천에서 제외돼요. "의료진 상담 필요"는 상담 전까지 추천하지 않아요.'));
       b.appendChild(field('종류', typeSel)); b.appendChild(keyF); b.appendChild(textF); sync();
       b.appendChild(field('근거', basis)); b.appendChild(field('메모', note)); b.appendChild(act.el);
+      if (!isNew && (d.kind === 'suspected' || d.kind === 'consult')) b.appendChild(btn('의료진 진단을 받았어요 → 진단으로 바꾸기', 'block', function () { kind.value = 'diagnosed'; basis.value = '의료진 진단'; toast('구분을 바꿨어요. 저장을 눌러 확정하세요'); }));
       b.appendChild(h('div', { class: 'btn-row' }, btn('저장', 'primary', function () {
         var item = { id: d.id, type: typeSel.value, key: key.value, text: text.value.trim(), kind: kind.value, basis: basis.value, note: note.value.trim(), active: act.input.checked };
         if (item.type === 'text' && !item.text) { toast('식품 이름을 입력하세요'); return; }
@@ -1034,13 +1086,37 @@
   function exportData() {
     var data = JSON.stringify(Object.assign({}, S, { settings: Object.assign({}, S.settings, { groqKey: '' }) }), null, 1);
     var name = 'baby-meal-backup-' + today() + '.json';
+    function done() { S.settings.lastBackup = new Date().toISOString(); save(); render(); toast('백업했어요 (AI 키는 제외)'); }
     try {
       var file = new File([data], name, { type: 'application/json' });
-      if (navigator.canShare && navigator.canShare({ files: [file] })) { navigator.share({ files: [file], title: '아기 식단 백업' }).catch(function () {}); return; }
+      if (navigator.canShare && navigator.canShare({ files: [file] })) {
+        // 공유 시트에서 "파일에 저장"(iCloud Drive 등)을 고르면 완료로 기록한다. 취소하면 기록하지 않는다.
+        navigator.share({ files: [file], title: '아기 식단 백업' }).then(done, function () { /* 취소 */ });
+        return;
+      }
     } catch (e) { /* 아래 다운로드로 */ }
     var a = h('a', { href: URL.createObjectURL(new Blob([data], { type: 'application/json' })), download: name });
     document.body.appendChild(a); a.click(); document.body.removeChild(a);
-    toast('백업 파일을 내려받았어요 (AI 키는 제외)');
+    done();
+  }
+  function backupDue() {
+    var every = S.settings.backupEveryDays;
+    if (!every || !S.setupDone) return null;
+    var base = S.settings.lastBackup || S.createdAt || new Date().toISOString();
+    var days = Math.floor((Date.now() - new Date(base).getTime()) / 86400000);
+    return days >= every ? days : null;
+  }
+  function icsReminder() {
+    var every = S.settings.backupEveryDays || 7, d = new Date();
+    d.setDate(d.getDate() + 1);
+    function p2(n) { return (n < 10 ? '0' : '') + n; }
+    var stamp = d.getFullYear() + p2(d.getMonth() + 1) + p2(d.getDate());
+    var rule = every <= 3 ? 'FREQ=DAILY;INTERVAL=' + every : every === 7 ? 'FREQ=WEEKLY' : every === 14 ? 'FREQ=WEEKLY;INTERVAL=2' : 'FREQ=MONTHLY';
+    var ics = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//baby-meal//KO', 'BEGIN:VEVENT', 'UID:babymeal-backup-' + uid() + '@local', 'DTSTAMP:' + stamp + 'T000000Z',
+      'DTSTART:' + stamp + 'T200000', 'RRULE:' + rule, 'SUMMARY:아기 식단 앱 백업', 'DESCRIPTION:앱 > 설정 > 백업 내보내기 > 파일에 저장', 'BEGIN:VALARM', 'TRIGGER:PT0S', 'ACTION:DISPLAY', 'DESCRIPTION:아기 식단 앱 백업', 'END:VALARM', 'END:VEVENT', 'END:VCALENDAR'].join('\r\n');
+    var a = h('a', { href: URL.createObjectURL(new Blob([ics], { type: 'text/calendar' })), download: 'baby-meal-backup-reminder.ics' });
+    document.body.appendChild(a); a.click(); document.body.removeChild(a);
+    toast('달력 파일을 열어 "추가"를 눌러 주세요');
   }
   function importSheet() {
     openSheet('백업 가져오기', function (b, s) {
@@ -1064,6 +1140,222 @@
     });
   }
 
+
+  // AI가 돌려준 상품 목록을 확인 화면용 줄로 바꾼다.
+  function itemsToRows(items) {
+    return items.map(function (it) {
+      var name = String(it.name || '').trim(); if (name.length < 1) return null;
+      var key = R.normalizeName(name), alias = S.aliases[key];
+      return { raw: name, name: alias ? alias.name : name, brand: String(it.brand || ''), qty: Math.max(0, Number(it.qty) || 1), size: String(it.size || ''), status: ['cancelled', 'substituted'].indexOf(it.status) >= 0 ? it.status : 'normal', confidence: alias ? 'high' : 'mid', alias: alias || null, key: key };
+    }).filter(Boolean);
+  }
+
+  // ---------------- 스크린샷 읽기 (AI 비전) ----------------
+  // 선택한 이미지를 기기에서 자르고 줄여(EXIF 제거) 보호자가 동의한 경우에만 Groq(qwen/qwen3.8-27b)로 보낸다.
+  function shotSection(onRows) {
+    var box = h('div', { class: 'card' });
+    var files = [];
+    var list = h('div', { class: 'stack' });
+    var consent = checkRow('선택한 이미지가 Groq 서버로 전송되는 것에 동의해요', false, function () { sendBtn.disabled = !(files.length && consent.input.checked && S.settings.groqKey); });
+    var sendBtn = btn('AI로 읽기', 'primary block', function () { readShots(); });
+    sendBtn.disabled = true;
+    var pick = h('input', { type: 'file', accept: 'image/*', multiple: true, 'aria-label': '주문 화면 스크린샷 선택', onchange: function () {
+      files = Array.prototype.slice.call(pick.files, 0, 2).map(function (f) { return { file: f, top: 0, bottom: 0 }; });
+      if (pick.files.length > 2) toast('한 번에 2장까지만 읽어요 (무료 한도 때문이에요)');
+      drawList();
+    } });
+    function drawList() {
+      list.textContent = '';
+      files.forEach(function (it) {
+        var cv = h('canvas', { style: 'width:100%;border-radius:10px;border:1px solid var(--line)', role: 'img', 'aria-label': '전송될 이미지 미리보기' });
+        var top = h('input', { type: 'range', min: '0', max: '70', value: String(it.top), 'aria-label': '위에서 자르기', oninput: function () { it.top = +top.value; paint(); } });
+        var bot = h('input', { type: 'range', min: '0', max: '70', value: String(it.bottom), 'aria-label': '아래에서 자르기', oninput: function () { it.bottom = +bot.value; paint(); } });
+        function paint() { cropToCanvas(it.file, it.top, it.bottom, 480, cv); }
+        list.appendChild(h('div', { class: 'stack' }, cv, h('label', { class: 'small muted' }, '위에서 자르기 (주문자·주소·전화가 보이면 잘라 주세요)'), top, h('label', { class: 'small muted' }, '아래에서 자르기 (결제·카드 정보)'), bot));
+        paint();
+      });
+      sendBtn.disabled = !(files.length && consent.input.checked && S.settings.groqKey);
+    }
+    function readShots() {
+      if (!S.settings.groqKey) { toast('설정에서 Groq 키를 먼저 넣어 주세요'); return; }
+      sendBtn.disabled = true; toast('AI가 읽는 중…');
+      Promise.all(files.map(function (it) { return cropToDataUrl(it.file, it.top, it.bottom, 1280); })).then(function (urls) {
+        var ctl = new AbortController(), timer = setTimeout(function () { ctl.abort(); }, 40000);
+        return fetch('https://api.groq.com/openai/v1/chat/completions', {
+          method: 'POST', signal: ctl.signal,
+          headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + S.settings.groqKey },
+          body: JSON.stringify({
+            model: 'qwen/qwen3.8-27b', temperature: 0, max_completion_tokens: 1500, response_format: { type: 'json_object' },
+            messages: [
+              { role: 'system', content: '쇼핑몰 주문 화면 이미지에서 식품 상품 줄만 읽어 JSON 하나로만 답하세요. 형식: {"items":[{"name":"상품명(브랜드·규격 제외)","brand":"","size":"300g","qty":1,"status":"normal|cancelled|substituted"}]}. 받는 사람 이름, 주소, 전화번호, 카드·결제 정보는 읽지도 출력하지도 마세요. 흐리거나 보이지 않는 글자는 추측하지 말고 비우세요. 취소·품절·환불은 cancelled, 대체상품은 substituted.' },
+              { role: 'user', content: [{ type: 'text', text: '이 주문 화면의 상품 목록을 추출하세요.' }].concat(urls.map(function (u) { return { type: 'image_url', image_url: { url: u } }; })) }
+            ]
+          })
+        }).then(function (res) {
+          clearTimeout(timer);
+          if (res.status === 429) throw new Error('rate');
+          if (!res.ok) throw new Error('HTTP ' + res.status);
+          return res.json();
+        });
+      }).then(function (data) {
+        var j = R.extractJson(data.choices && data.choices[0] && data.choices[0].message && data.choices[0].message.content);
+        if (!j || !Array.isArray(j.items)) throw new Error('형식 오류');
+        var rows = itemsToRows(j.items);
+        if (!rows.length) { toast('상품을 읽지 못했어요. 글자로 붙여넣어 보세요'); sendBtn.disabled = false; return; }
+        onRows(rows, 'AI가 스크린샷에서 읽음 (틀릴 수 있어요. 꼭 확인하세요)');
+        box.scrollIntoView && box.scrollIntoView({ block: 'start' });
+      }).catch(function (e) {
+        sendBtn.disabled = false;
+        toast(e.message === 'rate' ? '무료 한도에 걸렸어요. 1분 뒤 다시 시도하세요' : 'AI 읽기에 실패했어요. 글자로 붙여넣어 주세요');
+      });
+    }
+    box.appendChild(h('h3', null, '스크린샷으로 읽기'));
+    box.appendChild(h('p', { class: 'small muted' }, S.settings.groqKey
+      ? '주문 화면 스크린샷을 고르면 AI가 상품 줄을 읽어요. 이미지는 이 기기에서 자르고 줄여서(촬영 위치 정보 제거) 보내요. 이름·주소·전화·결제 부분은 위·아래로 잘라 주세요.'
+      : '설정에서 Groq 키를 넣으면 스크린샷을 AI가 직접 읽어요. 키가 없어도 아래 글자 붙여넣기는 쓸 수 있어요.'));
+    box.appendChild(pick); box.appendChild(list);
+    if (S.settings.groqKey) { box.appendChild(consent.el); box.appendChild(sendBtn); }
+    box.appendChild(h('details', { style: 'margin-top:10px' }, h('summary', { class: 'small' }, 'iPhone 단축어로 글자 복사하기 (선택, AI 없이)'),
+      h('ol', { class: 'small', style: 'padding-left:18px' },
+        h('li', null, '단축어 앱 → 새 단축어 → "공유 시트에 표시"를 켜고 받는 입력을 이미지로 설정'),
+        h('li', null, '동작 추가: "이미지에서 텍스트 추출"'),
+        h('li', null, '동작 추가: "클립보드에 복사"'),
+        h('li', null, '스크린샷에서 공유 → 이 단축어를 실행한 뒤 이 앱으로 돌아와 "클립보드의 글자 붙여넣기"를 눌러요')),
+      h('p', { class: 'small muted' }, '이미지는 기기 안에서만 처리돼서 밖으로 나가지 않아요. 단축어는 기기에서 직접 만들어 시험해야 하며 아직 확인하지 못했어요. 주의: iPhone에서 단축어의 "URL 열기"로 이 앱의 주소(#import64=…)를 열면 홈 화면 앱이 아니라 Safari로 열리고, Safari와 홈 화면 앱은 저장 공간이 따로라서 데이터가 다른 곳에 들어가요. 그래서 클립보드 방식을 권해요.')));
+    return box;
+  }
+
+  function loadImage(file) {
+    return new Promise(function (resolve, reject) {
+      var url = URL.createObjectURL(file), img = new Image();
+      img.onload = function () { URL.revokeObjectURL(url); resolve(img); };
+      img.onerror = function () { URL.revokeObjectURL(url); reject(new Error('이미지를 열 수 없어요')); };
+      img.src = url;
+    });
+  }
+  function cropToCanvas(file, topPct, botPct, maxW, canvas) {
+    return loadImage(file).then(function (img) {
+      var sy = Math.round(img.height * topPct / 100), sh = Math.max(20, Math.round(img.height * (100 - topPct - botPct) / 100));
+      var scale = Math.min(1, maxW / img.width);
+      canvas.width = Math.round(img.width * scale); canvas.height = Math.round(sh * scale);
+      canvas.getContext('2d').drawImage(img, 0, sy, img.width, sh, 0, 0, canvas.width, canvas.height);
+      return canvas;
+    }).catch(function () { toast('이미지를 열 수 없어요'); });
+  }
+  function cropToDataUrl(file, topPct, botPct, maxW) {
+    var cv = document.createElement('canvas');
+    return cropToCanvas(file, topPct, botPct, maxW, cv).then(function (c) { return (c || cv).toDataURL('image/jpeg', 0.82); }); // 재인코딩으로 EXIF 제거
+  }
+
+  // ---------------- 냉장고 온도 ----------------
+  function tempCard() {
+    var fr = latestTemp('fridge'), fz = latestTemp('freezer');
+    function line(label, t, max) {
+      if (!t) return h('div', { class: 'row between' }, h('span', null, label), h('span', { class: 'small muted' }, '기록 없음'));
+      return h('div', { class: 'row between' }, h('span', null, label + ' ' + t.temp + '℃'), h('span', { class: 'small' }, badge(t.temp > max ? 'exclude' : 'ok', t.temp > max ? '기준 초과' : '기준 이내'), ' ', h('span', { class: 'muted' }, agoText(t.at))));
+    }
+    return h('div', { class: 'card' }, h('div', { class: 'row between' }, h('h3', null, '냉장고 온도'), btn('온도 기록', 'small', tempSheet)),
+      line('냉장', fr, 4), line('냉동', fz, -18),
+      h('p', { class: 'small muted', style: 'margin-top:6px' }, '내부 온도계로 측정해 입력하세요. 냉장 4℃ 이하, 냉동 -18℃ 이하가 기준이에요(식약처). 입력한 값은 사용자가 직접 잰 기록이며 앱이 보관 상태를 보증하지는 않아요.'));
+  }
+
+  function tempSheet() {
+    openSheet('냉장고 온도 기록', function (b, s) {
+      var fr = inp('text', '', { inputmode: 'decimal', placeholder: '예: 3.5', 'aria-label': '냉장 온도(℃)' });
+      var fz = inp('text', '', { inputmode: 'decimal', placeholder: '예: 18', 'aria-label': '냉동 온도(영하 숫자만)' });
+      function chips(target, vals, fmt) {
+        var c = h('div', { class: 'chips', style: 'margin-top:8px' });
+        vals.forEach(function (v) { c.appendChild(chip(fmt(v), false, function () { target.value = String(Math.abs(v)); })); });
+        return c;
+      }
+      b.appendChild(h('div', { class: 'field' }, h('label', { for: 'tfr' }, '냉장실 (℃)'), (fr.id = 'tfr', fr), chips(fr, [2, 3, 4, 5, 6, 8], function (v) { return v + '℃'; })));
+      b.appendChild(h('div', { class: 'field' }, h('label', { for: 'tfz' }, '냉동실 (영하 ℃, 숫자만 입력: 18 → -18℃)'), (fz.id = 'tfz', fz), chips(fz, [-15, -18, -20, -22, -25], function (v) { return v + '℃'; })));
+      b.appendChild(h('p', { class: 'small muted' }, 'iPhone 숫자 키패드에는 마이너스가 없어서 냉동은 숫자만 넣고 자동으로 영하로 저장해요. 한쪽만 입력해도 돼요.'));
+      b.appendChild(btn('저장', 'primary block', function () {
+        var out = [];
+        function num(v) { var n = parseFloat(String(v).replace(',', '.').replace(/[^0-9.\-]/g, '')); return isNaN(n) ? null : n; }
+        var a = fr.value.trim() ? num(fr.value) : undefined, c = fz.value.trim() ? num(fz.value) : undefined;
+        if (a === null || (a !== undefined && (a < 0 || a > 25))) { toast('냉장 온도는 0~25℃ 사이로 입력하세요'); return; }
+        if (c === null || (c !== undefined && Math.abs(c) > 40)) { toast('냉동 온도는 숫자만(예: 18) 입력하세요'); return; }
+        if (a === undefined && c === undefined) { toast('온도를 입력하세요'); return; }
+        var at = new Date().toISOString();
+        if (a !== undefined) out.push({ id: uid(), loc: 'fridge', temp: Math.round(a * 10) / 10, at: at, by: S.deviceName || '' });
+        if (c !== undefined) out.push({ id: uid(), loc: 'freezer', temp: -Math.abs(Math.round(c * 10) / 10), at: at, by: S.deviceName || '' });
+        s.close();
+        mutate(function (st) { st.temps = st.temps.concat(out).slice(-200); });
+        var bad = out.filter(function (t) { return (t.loc === 'fridge' && t.temp > 4) || (t.loc === 'freezer' && t.temp > -18); });
+        toast(bad.length ? '기준을 넘었어요. 해당 위치 재고를 "확인 필요"로 보류했어요. 온도를 낮춘 뒤 다시 측정하세요.' : '기록했어요');
+      }));
+      var hist = S.temps.slice().sort(function (x, y) { return x.at < y.at ? 1 : -1; }).slice(0, 8);
+      if (hist.length) {
+        var ul = h('ul', { class: 'list card' });
+        hist.forEach(function (t) {
+          ul.appendChild(h('li', null, h('div', { class: 'row between' }, h('span', { class: 'small' }, (t.loc === 'fridge' ? '냉장 ' : '냉동 ') + t.temp + '℃ · ' + new Date(t.at).toLocaleString('ko-KR', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })),
+            btn('삭제', 'ghost small', function () { s.close(); mutate(function (st) { st.temps = st.temps.filter(function (x) { return x.id !== t.id; }); }); }))));
+        });
+        b.appendChild(h('h3', null, '최근 기록')); b.appendChild(ul);
+      }
+      b.appendChild(srcLink('mfdsFridge'));
+    });
+  }
+
+  // ---------------- 월령별 먹이는 방법 ----------------
+  function guideSheet() {
+    var age = ctx().ageMonths;
+    openSheet('먹이는 방법 가이드', function (b) {
+      b.appendChild(h('div', { class: 'card' }, h('h3', null, age == null ? '월령 미설정' : '지금 ' + age + '개월'),
+        h('p', { class: 'small' }, '공식 자료 문장을 월령 구간별로 보여줘요. 출처 대부분이 어린이집 단체급식 기준이라 가정에서는 아이의 발달과 보호자 판단에 맞춰 조절하세요. 질감은 월령으로 자동 결정하지 않고, 설정에서 보호자가 고른 값(' + (TEXTURES[S.child.texture] || '미설정') + ')만 써요.')));
+      if (age == null || age < 12 || age > 35) {
+        b.appendChild(h('div', { class: 'card warn' }, h('p', { class: 'small' }, age == null ? '생년월일을 먼저 설정하세요.' : '이 가이드는 12~35개월 자료만 담고 있어요. ' + age + '개월 구간의 안내는 확인하지 못했어요(데이터 없음). 이유식 단계 자료를 별도로 확인하세요.')));
+        return;
+      }
+      var rows = R.guideFor(age);
+      R.GUIDE_TOPICS.forEach(function (topic) {
+        var items = rows.filter(function (g) { return g.topic === topic; });
+        if (!items.length) return;
+        var ul = h('ul', { class: 'list' });
+        items.forEach(function (g) {
+          ul.appendChild(h('li', null, h('div', null, g.text), g.note ? h('div', { class: 'small', style: 'margin-top:4px;color:var(--warn)' }, g.note) : null,
+            h('div', { class: 'small muted', style: 'margin-top:4px' }, badge('', g.min + '~' + g.max + '개월'), ' ', srcLink(g.src))));
+        });
+        b.appendChild(h('div', { class: 'card' }, h('h3', { style: 'margin-bottom:8px' }, topic), ul));
+      });
+      b.appendChild(h('div', { class: 'btn-row' }, btn('응급 안내(질식 포함)', 'danger', emergencySheet)));
+    });
+  }
+
+  // ---------------- 병원 상담용 요약 ----------------
+  function summarySheet() {
+    var c = ctx(), lines = ['[아기 식사·반응 요약] ' + c.today + ' 기준', '- 월령: ' + (c.ageMonths == null ? '미설정' : c.ageMonths + '개월') + ' (생년월일은 포함하지 않음)'];
+    var intro = S.tried.filter(function (t) { return t.first; }).sort(function (a, b2) { return a.first < b2.first ? -1 : 1; });
+    lines.push('- 새 식품 도입 이력: ' + (intro.length ? intro.map(function (t) { return t.name + '(' + t.first + (t.status === 'observing' ? ', 관찰 중' : t.status === 'reaction' ? ', 반응' : '') + ')'; }).join(', ') : '기록 없음'));
+    var rx = S.reactions.slice().sort(function (a, b2) { return a.date < b2.date ? -1 : 1; });
+    lines.push('- 반응 기록: ' + (rx.length ? '' : '없음'));
+    rx.forEach(function (r) { lines.push('  · ' + r.date + ' ' + r.food + ' — ' + r.symptoms.join(', ') + (r.note ? ' / ' + r.note : '')); });
+    var rs = S.restrictions.filter(function (r) { return r.active !== false; });
+    lines.push('- 등록된 제한: ' + (rs.length ? rs.map(function (r) { return R.restrictionLabel(r) + '(' + R.KIND_LABEL[r.kind] + ')'; }).join(', ') : '없음'));
+    lines.push('※ 보호자가 앱에 기록한 내용이며 진단이 아닙니다.');
+    var text = lines.join('\n');
+    openSheet('병원 상담용 요약', function (b) {
+      b.appendChild(h('p', { class: 'small muted' }, '진료 때 보여주거나 메시지로 보낼 수 있어요. 아이 이름과 생년월일은 넣지 않았어요.'));
+      b.appendChild(h('textarea', { readonly: true, rows: '12', 'aria-label': '요약' }, text));
+      b.appendChild(h('div', { class: 'btn-row' }, btn('복사', 'primary', function () { copyText(text, '복사했어요'); }), btn('공유', '', function () { shareText('아기 식사·반응 요약', text); })));
+    });
+  }
+
+  // 단축어(#import= / #import64=)로 넘어온 텍스트 열기
+  function checkImportLink() {
+    var m = /^#import(64)?=([\s\S]*)$/.exec(location.hash);
+    if (!m) return;
+    var text = '';
+    try {
+      if (m[1]) { var bin = atob(decodeURIComponent(m[2]).replace(/\s/g, '')); var bytes = Uint8Array.from(bin, function (ch) { return ch.charCodeAt(0); }); text = new TextDecoder('utf-8').decode(bytes); }
+      else text = decodeURIComponent(m[2]);
+    } catch (e) { toast('가져온 내용을 읽지 못했어요'); }
+    try { history.replaceState(null, '', location.pathname + location.search); } catch (e) { /* 무시 */ }
+    if (text.trim()) { tab = 'stock'; render(); orderSheet(text); }
+  }
+
   // ---------------- 시작 ----------------
   function maybeNotify() {
     try {
@@ -1080,6 +1372,11 @@
   render();
   if (!S.setupDone) profileSheet(true);
   maybeNotify();
+  checkImportLink();
+  window.addEventListener('hashchange', checkImportLink);
+  try {
+    if (S.setupDone && navigator.storage && navigator.storage.persist) navigator.storage.persist().then(function (ok) { if (S.settings.persisted !== ok) { S.settings.persisted = ok; save(); } });
+  } catch (e) { /* 무시 */ }
   document.addEventListener('visibilitychange', function () { if (!document.hidden) { render(); maybeNotify(); } });
   if ('serviceWorker' in navigator && location.protocol !== 'file:') navigator.serviceWorker.register('sw.js').catch(function () { /* 오프라인 캐시 없이 동작 */ });
 })();

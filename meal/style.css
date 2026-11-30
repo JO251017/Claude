@@ -149,7 +149,7 @@ textarea { min-height: 96px; resize: vertical; }
 .two { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 
 /* 하단 시트 */
-#layer .scrim { position: fixed; inset: 0; z-index: 40; background: rgba(30, 24, 18, 0.45); display: flex; align-items: flex-end; justify-content: center; }
+#layer .scrim { position: fixed; inset: 0; z-index: 55; background: rgba(30, 24, 18, 0.45); display: flex; align-items: flex-end; justify-content: center; }
 #layer .sheet {
   width: 100%; max-width: 560px; max-height: 92dvh; overflow-y: auto; background: var(--bg);
   border-radius: 20px 20px 0 0; padding: 0 16px calc(20px + var(--safe-b)); outline: none;
@@ -186,3 +186,12 @@ textarea { min-height: 96px; resize: vertical; }
 /* 목록 들여쓰기 (전역 초기화로 사라진 글머리표 여백 복원) */
 ul:not(.list), ol { padding-left: 20px; }
 ul:not(.list) li + li, ol li + li { margin-top: 4px; }
+
+/* 슬라이더(스크린샷 자르기) */
+input[type="range"] { width: 100%; min-height: 36px; accent-color: var(--accent); }
+.stack > label { display: block; }
+details > summary { min-height: 44px; display: flex; align-items: center; cursor: pointer; }
+details > summary { list-style: none; }
+details > summary::-webkit-details-marker { display: none; }
+details > summary::before { content: '▸'; margin-right: 8px; color: var(--muted); }
+details[open] > summary::before { content: '▾'; }

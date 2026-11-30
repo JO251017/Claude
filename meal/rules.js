@@ -51,10 +51,30 @@
       url: 'https://mfds.go.kr/brd/m_227/view.do?seq=27318',
       date: '2017-05-15', verify: true
     },
-    choke: {
-      org: '질병관리청(이유기보충식) · 식약처(2008 질식사고 예방)', title: '질식 위험 고형식',
-      url: 'https://chewstep.com/guide/first-year.html',
-      date: '2차 자료 2026-10-08', verify: true
+    mfdsGuideline: {
+      org: '식품의약품안전처', title: '영유아 단체급식 가이드라인 — 1인 1회 적정 배식량(단계별 이유식 주요내용)',
+      url: 'https://mfds.go.kr/brd/m_227/down.do?brd_id=data0018&data_tp=A&file_seq=2&seq=14587',
+      date: '2021년 자료(중앙급식관리지원센터 2022-01-10 안내문 기준) · 단체급식용'
+    },
+    childcare2025: {
+      org: '중앙급식관리지원센터(어린이급식관리지원센터)', title: '어린이급식관리지원센터 식단 운영·관리 지침 개정',
+      url: 'https://sejong.childcare.go.kr/ccef/community/common/DownloadBoardFile.jsp?ATCHMNFLSEQ=1&BBSGB=47&BID=209866',
+      date: '2025-07-14 게시 · 어린이집 단체급식용(가정 적용은 보호자 판단)'
+    },
+    centerMenu2023: {
+      org: '중앙급식관리지원센터(지역센터 배포)', title: '2023년 2월 식단 안내 및 조리지시서 — 만 1~2세 조리시 주의사항',
+      url: 'https://central.childcare.go.kr/ccef/community/common/DownloadBoardFile.jsp?ATCHMNFLSEQ=1&BBSGB=549&BID=186983',
+      date: '2023-01-19 · 단체급식용'
+    },
+    mfdsChokeGuide: {
+      org: '식품의약품안전처 식품안전나라(어린이급식관리지원센터·질병관리청 자료)', title: '영유아 질식사고 예방 방법',
+      url: 'https://www.foodsafetykorea.go.kr/portal/board/boardDetail.do?bbs_no=bbs001&menu_grp=MENU_NEW01&menu_no=3120&ntctxt_no=1094785',
+      date: '2023-06-02'
+    },
+    mfdsFridge: {
+      org: '식품의약품안전처 식품안전나라', title: '음식점 식중독 예방 — 냉장·냉동 보관(냉장 4℃ 이하, 냉동 -18℃ 이하, 내부 온도계 설치)',
+      url: 'https://www.foodsafetykorea.go.kr/portalmobile/content/detail.do?bbs_no=bbs427&ntctxt_no=1069310',
+      date: '게시일 확인 필요 · 영업자용 안내'
     }
   };
 
@@ -90,15 +110,21 @@
     { id: 'refreeze', type: '제품 표시', src: 'mfdsLabel',
       text: '냉동제품에는 "이미 냉동되었으니 해동 후 다시 냉동하지 마십시오" 표시 의무가 있다.',
       app: '해동일이 기록된 재고를 냉동으로 옮기려 하면 보류한다.' },
-    { id: 'honey', type: '공식 권고', src: 'mfdsHoney',
-      text: '1세(12개월) 미만 영아에게 벌꿀을 먹이지 않는다(영아 보툴리누스증). 열에 강한 포자라 일반 조리로 없어지지 않는다.',
-      app: '12개월 미만이면 꿀이 든 재료·메뉴를 제외한다. (원문 대조 필요)' },
-    { id: 'salt-sugar', type: '공식 권고', src: 'kdcaWeaning',
-      text: '처음부터 달고 짠 맛에 길들여지지 않도록 주의한다. 설탕과 주스·가당 음료는 영양가 있는 음식에 대한 식욕을 떨어뜨릴 수 있어 피한다.',
-      app: '설탕·소금·간장 등 조미 단어가 든 메뉴는 보류하고 보호자 확인을 받는다. 가족 식사는 간하기 전에 덜어내도록 안내한다.' },
-    { id: 'choke', type: '공식 권고', src: 'choke',
-      text: '땅콩, 포도알, 익히지 않은 당근처럼 기도를 막을 수 있는 딱딱하고 둥근 고형식은 피하고 먹기 쉬운 크기로 준비한다. 견과류는 갈거나 페이스트 형태만 고려한다.',
-      app: '해당 단어가 든 재료·메뉴는 보류한다. 2차 자료로 확인한 항목이라 원문 대조가 필요하다.' },
+    { id: 'honey', type: '공식 권고', src: 'mfdsGuideline',
+      text: '식약처 영유아 단체급식 가이드라인은 후기 이유식(9~11개월) 단계에서 꿀·시판 우유·사탕 등의 제공을 금지한다. 식약처 별도 자료는 1세 미만 영아에게 벌꿀을 먹이지 않도록 안내한다(영아 보툴리누스증).',
+      app: '12개월 미만이면 꿀이 든 재료·메뉴를 제외한다. 13개월 이상은 이 규칙으로 제외하지 않는다.' },
+    { id: 'salt-sugar', type: '공식 권고', src: 'mfdsGuideline',
+      text: '소금·설탕 등 조미료는 후기(9~11개월)까지 전혀 쓰지 않는 것이 원칙이고, 완료기(12~15개월)에는 성인 분량의 1/2 이하로 최대한 줄인다. 질병관리청도 처음부터 달고 짠 맛에 길들지 않도록 하고 설탕·주스·가당 음료를 피하도록 안내한다.',
+      app: '설탕·소금·간장·고춧가루 등 조미 단어가 든 메뉴는 보류하고 보호자 확인을 받는다.' },
+    { id: 'choke', type: '공식 권고', src: 'kdcaWeaning',
+      text: '기도를 막아 질식을 일으킬 수 있는 고형식(땅콩, 포도알, 익히지 않은 당근)은 피한다. 식약처·어린이급식관리지원센터는 12~35개월에 둥글고 매끄러운 음식(방울토마토·포도·메추리알)은 세로로 작게 썰어 껍질을 벗기고, 딱딱한 음식(견과류·콩)과 찰기 있는 음식(떡)은 제공하지 않도록 안내한다.',
+      app: '해당 단어가 든 재료·메뉴는 보류한다. 견과류는 출처마다 안내가 달라(질병관리청: 돌 무렵 도입 / 급식 지침: 만 1~2세 제공 안 함) 통째·알갱이 형태를 추천하지 않는다.' },
+    { id: 'size', type: '공식 권고', src: 'mfdsGuideline',
+      text: '완료기(12~15개월)는 재료를 0.7~1cm 정도로 잘게 썰어 조리하고 기도가 막히지 않도록 주의한다. 1~2세 급식 지침: 볶음밥 채소 1×1cm 이하, 나물 2cm 이하, 쌈채소 3×3cm, 소시지 1cm 미만.',
+      app: '"먹이는 방법" 화면에 개월 구간별로 표시한다. 크기는 어린이집 단체급식 기준이라 가정에서는 보호자가 아이에 맞춰 조절한다.' },
+    { id: 'fridge-temp', type: '공식 권고', src: 'mfdsFridge',
+      text: '냉장고 온도는 4℃ 이하, 냉동고는 -18℃ 이하가 적당하고 내부 온도를 정확히 측정할 수 있는 온도계를 설치해 확인한다. (식약처 보도자료는 냉장 5℃ 이하로 안내 — 자료 간 차이)',
+      app: '보호자가 입력한 최근 온도가 냉장 4℃ 초과 또는 냉동 -18℃ 초과이면 해당 보관 위치의 재고를 "확인 필요"로 보류한다. 새로 측정한 정상 온도를 입력하면 풀린다.' },
     { id: 'texture', type: '개별 판단', src: 'kdcaWeaning',
       text: '모든 아이에게 똑같이 적용할 절대적 지침은 없고, 공식 권고를 바탕으로 아이의 개별 상황에 맞춰 제공한다.',
       app: '월령으로 질감·크기를 자동 결정하지 않는다. 보호자가 설정한 "현재 질감"만 사용한다.' },
@@ -137,7 +163,15 @@
     taboo: '가족 금기·종교', dislike: '비선호'
   };
 
-  var SEASONING = ['소금', '설탕', '간장', '된장', '고추장', '케첩', '케찹', '마요네즈', '시럽', '올리고당', '조미료', '다시다', '굴소스', '참치액', '액젓', '쌈장', '미원', '맛소금'];
+  var SEASONING = ['소금', '설탕', '간장', '된장', '고추장', '고춧가루', '케첩', '케찹', '마요네즈', '시럽', '올리고당', '조미료', '다시다', '굴소스', '참치액', '액젓', '쌈장', '미원', '맛소금'];
+  // 12~35개월 급식 지침(2025)과 식단 안내(2023)에서 주의·제외를 안내한 형태. 단어에 걸리면 보류하고 보호자가 크기·조리를 확인한다.
+  var TEXTURE_WORDS = [
+    { words: ['방울토마토', '메추리알'], text: '둥글고 매끄러운 음식 — 세로로 작게 썰고 껍질 제거', src: 'childcare2025' },
+    { words: ['떡', '찹쌀떡', '새알심', '경단', '인절미'], text: '찰기 있는 음식 — 12~35개월 급식 지침은 제공하지 않음', src: 'childcare2025' },
+    { words: ['젤리', '사탕'], text: '기도를 막으면 틈이 생기지 않는 형태 — 제공하지 않음', src: 'childcare2025' },
+    { words: ['진미채', '콩조림'], text: '소화·저작이 어려워 1~2세 급식 지침이 제외한 음식', src: 'childcare2025' },
+    { words: ['소시지', '비엔나'], text: '1cm 미만으로 잘게 잘라야 하는 음식', src: 'childcare2025' }
+  ];
   var CHOKE = ['통땅콩', '땅콩', '포도', '생당근', '날당근', '익히지 않은 당근', '견과', '호두', '잣', '아몬드', '캐슈'];
   var FRESH_SINGLE = ['쌀', '찹쌀', '감자', '고구마', '당근', '애호박', '호박', '단호박', '양파', '브로콜리', '시금치', '양배추', '무', '콜리플라워', '소고기', '쇠고기', '닭고기', '닭가슴살', '돼지고기', '달걀', '계란', '바나나', '사과', '배', '귤', '오이', '파프리카', '버섯', '대파', '마늘'];
 
@@ -230,7 +264,13 @@
     var s = containsAny(text, SEASONING);
     if (s) out.push({ level: 'hold', code: 'seasoning', text: '조미 재료(' + s + ') 언급 — 간·당 주의, 보호자 확인', src: 'kdcaWeaning' });
     var c = containsAny(text, CHOKE);
-    if (c) out.push({ level: 'hold', code: 'choke', text: '질식 주의 재료(' + c + ') — 통째 형태 금지, 보호자 확인', src: 'choke' });
+    if (c) out.push({ level: 'hold', code: 'choke', text: '질식 주의 재료(' + c + ') — 통째 형태 금지, 보호자 확인', src: 'kdcaWeaning' });
+    if (ctx.ageMonths == null || ctx.ageMonths <= 35) {
+      TEXTURE_WORDS.forEach(function (g) {
+        var w = containsAny(text, g.words);
+        if (w) out.push({ level: 'hold', code: 'texture', text: w + ': ' + g.text, src: g.src });
+      });
+    }
     return out;
   }
 
@@ -267,7 +307,12 @@
       });
     });
     if (!lot.location) add('hold', 'no-location', '보관 위치 미확인', 'mfdsStorage');
-    if (lot.processed && !lot.labelChecked) add('hold', 'label', '가공식품 — 라벨(원재료·알레르기 표시) 확인 필요', 'mfdsLabel');
+    var restricted = (ctx.restrictions || []).some(function (r) { return r.active !== false && r.kind !== 'dislike'; });
+    var labelNeeded = ctx.labelPolicy !== 'restricted' || restricted;
+    var tr = ctx.temps && ctx.temps[lot.location];
+    if (tr && lot.location === 'fridge' && tr.temp > 4) add('hold', 'temp', '냉장고 온도 ' + tr.temp + '℃ (4℃ 이하 권장' + (tr.temp <= 5 ? ', 자료에 따라 5℃ 이하' : '') + ') — 보관 상태 확인 필요', 'mfdsFridge');
+    if (tr && lot.location === 'freezer' && tr.temp > -18) add('hold', 'temp', '냉동고 온도 ' + tr.temp + '℃ (-18℃ 이하 권장) — 보관 상태 확인 필요', 'mfdsFridge');
+    if (lot.processed && !lot.labelChecked && labelNeeded) add('hold', 'label', '가공식품 — 라벨(원재료·알레르기 표시) 확인 필요', 'mfdsLabel');
     if (!lot.expiry && !lot.useBy) add('hold', 'no-date', '기한 표시 없음 — 포장의 소비기한 또는 사용기한 입력 필요', 'mfdsExpiry');
     else if (lot.openedDate && !lot.useBy) add('hold', 'open-unknown', '개봉 후 사용기한 미입력 — 포장 안내 확인 필요');
     if (lot.thawDate && lot.location === 'freezer') add('hold', 'refreeze', '해동 이력이 있는데 냉동 보관으로 표시됨 — 재냉동 금지', 'mfdsLabel');
@@ -423,6 +468,8 @@
     L.push('- [먹어본 식품]에 없는 재료는 새 식품입니다. 한 메뉴에 새 식품이 2가지 이상 들어가지 않게 하세요.');
     L.push('- 통땅콩, 포도알, 익히지 않은 당근 등 기도를 막을 수 있는 형태는 쓰지 마세요.');
     L.push('- 최근 먹은 메뉴와 겹치지 않게 하세요.');
+    (opts.sizeHint || []).forEach(function (h) { L.push('- 크기 기준(공식 자료): ' + h); });
+    L.push('- 조리 단계마다 재료를 썰 크기를 숫자(cm)로 적고, 각 단계는 한 가지 동작만 짧은 한 문장으로 쓰세요.');
     L.push('');
     L.push('[허용 재료] 코드 | 재료 | 수량 | 보관 | 기한');
     opts.allowed.forEach(function (a) {
@@ -477,6 +524,47 @@
     return { ok: true, menus: menus, rejected: rejected };
   }
 
+
+  // ---------- 월령별 먹이는 방법 (공식 자료 문장 기반, 개월 구간 min~max) ----------
+  // 단체급식 지침은 어린이집 기준이라 가정에서는 보호자가 아이의 발달에 맞춰 조절한다.
+  var GUIDE_TOPICS = ['질감·형태', '크기', '피할 음식·형태', '조리·간', '먹이는 방법'];
+  var GUIDE = [
+    { topic: '질감·형태', min: 12, max: 35, src: 'kdcaWeaning', text: '12개월이 되면 다른 가족이 먹는 음식을 함께 먹을 수 있습니다. 아이의 발달에 맞춰 단단한 정도를 단계적으로 늘립니다.' },
+    { topic: '질감·형태', min: 12, max: 15, src: 'mfdsGuideline', text: '완료기(12~15개월)는 진밥(불린 쌀:물 = 1:2) 정도로, 어른 밥보다 약간 질척하게 조리합니다.' },
+    { topic: '질감·형태', min: 12, max: 15, src: 'childcare2025', text: '12~15개월은 발달 상황에 따라 이유식 후기 식단을 쓰거나, 1세 음식보다 식재료를 더 작게 하고 조리법을 바꿔 제공합니다. 저작이 어렵거나 삼킴 주의 식품은 제외합니다.' },
+    { topic: '질감·형태', min: 12, max: 35, src: 'childcare2025', text: '질긴 육류, 진미채무침, 콩조림, 질긴 조개·해산물, 매운 양념 메뉴는 1~2세가 소화·저작하기 어려워 제외합니다.' },
+    { topic: '크기', min: 12, max: 15, src: 'mfdsGuideline', text: '재료를 0.7~1cm 정도로 잘게 썰어 조리하고, 기도가 막히지 않도록 주의합니다.' },
+    { topic: '크기', min: 12, max: 35, src: 'childcare2025', text: '볶음밥·덮밥 채소는 1×1cm 이하로, 나물은 2cm 이하 길이로, 쌈채소는 3×3cm 정도로 썰어 숟가락으로 먹게 합니다. 상추는 목에 붙을 수 있어 주의합니다.' },
+    { topic: '크기', min: 12, max: 35, src: 'childcare2025', text: '소시지는 1cm 미만으로 잘게 자릅니다.' },
+    { topic: '크기', min: 12, max: 35, src: 'childcare2025', text: '매끄럽고 동글동글한 음식(방울토마토, 포도, 메추리알)은 세로 방향으로 작게 썰고 가급적 껍질을 벗겨 줍니다.' },
+    { topic: '크기', min: 12, max: 35, src: 'centerMenu2023', text: '국 건더기는 먹기 쉽게 잘게 자르고, 면류는 잘게 잘라 숟가락으로 떠먹게 합니다. 빵·달걀·감자 간식은 작게 토막 냅니다.' },
+    { topic: '피할 음식·형태', min: 12, max: 35, src: 'kdcaWeaning', text: '기도를 막아 질식을 일으킬 수 있는 고형식(땅콩, 포도알, 익히지 않은 당근)은 피합니다.' },
+    { topic: '피할 음식·형태', min: 12, max: 35, src: 'childcare2025', text: '딱딱한 음식(콩, 땅콩 등 견과류)과 찰기 있는 음식(떡 등)은 제공하지 않습니다. 만 1~2세 견과류·콩류는 삼킴 주의로 제공하지 않는 것이 급식 지침입니다.', note: '출처 간 차이: 질병관리청은 견과류·갑각류를 돌 무렵 도입한다고 안내하고(알레르기 관점), 영유아 단체급식 가이드라인(완료기)은 견과류를 포함해 대부분의 식품을 섭취할 수 있다고 합니다. 앱은 통째·알갱이 형태를 추천하지 않으며, 도입은 보호자·의료진이 판단합니다.' },
+    { topic: '피할 음식·형태', min: 12, max: 35, src: 'childcare2025', text: '젤리·찹쌀떡·새알심은 기도를 막으면 조금의 틈도 생기지 않아 특히 주의합니다. 고구마·강력분 빵은 음료 없이 주면 퍽퍽해 목이 멜 수 있습니다.' },
+    { topic: '피할 음식·형태', min: 12, max: 35, src: 'centerMenu2023', text: '연근·우엉·오징어처럼 딱딱하고 질긴 음식은 데쳐서 살짝 무른 형태로 조리하고 먹기 좋은 크기로 썹니다. 생선은 가급적 순살을 쓰고 가시를 확인합니다.' },
+    { topic: '조리·간', min: 12, max: 35, src: 'kdcaWeaning', text: '고기·계란·해산물은 완전히 익혀 먹입니다. 날것과 익힌 음식·조리기구를 분리하고, 음식이 준비되면 즉시(2시간 이내) 먹입니다.' },
+    { topic: '조리·간', min: 12, max: 35, src: 'mfdsHeat', text: '육류는 중심온도 75℃에서 1분 이상, 어패류는 85℃에서 1분 이상 가열합니다.', note: '출처 간 차이: 식약처 어린이 급식관리지침서(2012)는 중심온도 74℃ 이상으로 안내합니다. 앱은 더 보수적인 75℃ 1분을 표시합니다.' },
+    { topic: '조리·간', min: 12, max: 15, src: 'mfdsGuideline', text: '소금·설탕 등 조미료는 후기(9~11개월)까지 전혀 쓰지 않는 것이 원칙이고, 완료기(12~15개월)는 성인 분량의 1/2 이하로 최대한 줄여 씁니다. 고춧가루·고추장 같은 매운 양념은 쓰지 않습니다.' },
+    { topic: '조리·간', min: 12, max: 35, src: 'kdcaWeaning', text: '처음부터 달고 짠 맛에 길들지 않도록 하고, 설탕·주스·가당 음료는 영양가 있는 음식에 대한 식욕을 떨어뜨리므로 피합니다.' },
+    { topic: '조리·간', min: 12, max: 15, src: 'mfdsGuideline', text: '과일주스는 하루 1/2컵을 넘기지 않고, 기름지거나 짠 간식·인스턴트 간식은 줄입니다.' },
+    { topic: '먹이는 방법', min: 12, max: 35, src: 'mfdsChokeGuide', text: '앉아서 먹이고 먹는 동안 항상 지켜봅니다. 누워 있을 때 먹이지 않고, 입에 음식을 넣고 뛰어놀거나 웃지 않게 하며, 입안에 음식이 있을 때 놀라게 하지 않습니다.' },
+    { topic: '먹이는 방법', min: 12, max: 35, src: 'kdcaWeaning', text: '강요하지 않고 20~30분이 지나면 음식을 치웁니다. 새로운 음식을 거부하는 것은 당연하며 8~10번 시도해 봅니다. 배고픔·배부름 신호에 맞춰 필요한 만큼만 줍니다.' },
+    { topic: '먹이는 방법', min: 12, max: 23, src: 'kdcaWeaning', text: '12~23개월은 하루 보충식 3~4회와 간식 1~2회가 평균적인 안내입니다. 한 끼 양은 250mL 컵의 3/4~1컵 정도로 안내하지만 모유 섭취량 등에 따라 달라 아이의 신호가 우선입니다.' }
+  ];
+
+  function guideFor(months) {
+    var m = months == null ? 13 : months;
+    return GUIDE.filter(function (g) { return m >= g.min && m <= g.max; });
+  }
+  // 외부 AI 요청문에 넣는 크기·형태 지시 (해당 월령의 출처 있는 문장만 사용)
+  function sizeHintFor(months) {
+    var hints = [];
+    guideFor(months).forEach(function (g) {
+      if (g.topic === '크기' && hints.length < 3) hints.push(g.text);
+    });
+    return hints;
+  }
+
   var api = {
     RULESET: RULESET, SRC: SRC, RULES: RULES, ALLERGENS: ALLERGENS, ALLERGEN_BY_KEY: ALLERGEN_BY_KEY,
     KIND_LABEL: KIND_LABEL, SEASONING: SEASONING, CHOKE: CHOKE, FRESH_SINGLE: FRESH_SINGLE,
@@ -484,6 +572,7 @@
     normalizeName: normalizeName, detectAllergens: detectAllergens, checkText: checkText, scanRecipeText: scanRecipeText,
     evaluateLot: evaluateLot, evaluateRecipe: evaluateRecipe, effectiveExpiry: effectiveExpiry, foodTried: foodTried,
     scrubPII: scrubPII, parseOrderText: parseOrderText, guessProcessed: guessProcessed,
+    GUIDE: GUIDE, GUIDE_TOPICS: GUIDE_TOPICS, guideFor: guideFor, sizeHintFor: sizeHintFor, TEXTURE_WORDS: TEXTURE_WORDS,
     buildRecipePrompt: buildRecipePrompt, extractJson: extractJson, parseAiAnswer: parseAiAnswer, restrictionLabel: restrictionLabel
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
