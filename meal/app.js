@@ -637,6 +637,10 @@
     var chips = h('div', { class: 'chips scroll', role: 'group', 'aria-label': '재고 필터' });
     fs.forEach(function (f) { chips.appendChild(chip(f[1], stockFilter === f[0], function () { stockFilter = f[0]; render(); })); });
     screen.appendChild(chips);
+    if (counts.hold > 0) {
+      screen.appendChild(h('div', { class: 'card warn' }, h('div', { class: 'row between' }, h('div', { class: 'grow' }, h('strong', null, '확인 필요 ' + counts.hold + '개'),
+        h('div', { class: 'small' }, '소비기한·보관 위치·라벨이 비어 있으면 추천에서 빠져요.')), btn('한꺼번에 처리', 'primary small', holdSheet))));
+    }
     var shown = lots.filter(function (l) {
       var e = evals[l.id];
       if (stockFilter === 'all') return true;
@@ -712,7 +716,7 @@
           if (r.alias) tags.push(badge('ok', '학습된 상품'));
           else if (r.confidence === 'low') tags.push(badge('hold', '인식 불확실'));
           review.appendChild(h('div', { class: 'card' }, h('div', { class: 'row' }, use.el, h('div', { class: 'grow' }, name)), h('div', { class: 'chips', style: 'margin:6px 0' }, tags, r.size ? badge('', r.size) : null, r.brand ? badge('', r.brand) : null),
-            h('div', { class: 'two' }, h('div', { class: 'row' }, qty, unit), loc), h('div', { class: 'field', style: 'margin-top:10px' }, h('label', null, '소비기한 (포장 표시, 모르면 비워두기)'), exp), proc.el));
+            h('div', { class: 'two' }, h('div', { class: 'row' }, qty, unit), loc), h('div', { class: 'field', style: 'margin-top:10px' }, h('label', null, '소비기한 (포장 표시) — 비우면 "확인 필요"로 들어가요'), exp), proc.el));
         });
         review.appendChild(btn('재고에 넣기', 'primary block', function () {
           var picked = state.filter(function (r) { return r.use && r.name.trim() && r.qty > 0; });
@@ -1245,6 +1249,48 @@
   function cropToDataUrl(file, topPct, botPct, maxW) {
     var cv = document.createElement('canvas');
     return cropToCanvas(file, topPct, botPct, maxW, cv).then(function (c) { return (c || cv).toDataURL('image/jpeg', 0.82); }); // 재인코딩으로 EXIF 제거
+  }
+
+  // ---------------- 확인 필요 한꺼번에 처리 ----------------
+  // 비어 있는 항목만 보여 주고, 보호자가 포장을 보고 직접 채운다. 앱은 기한을 대신 정하지 않는다.
+  function holdSheet() {
+    openSheet('확인 필요 처리', function (b, s) {
+      var evals = evalLots();
+      var items = activeLots().filter(function (l) { return evals[l.id].state === 'hold'; });
+      if (!items.length) { b.appendChild(h('p', null, '확인이 필요한 재고가 없어요.')); return; }
+      b.appendChild(h('p', { class: 'small muted' }, '포장을 보고 비어 있는 칸만 채워 주세요. 모르는 칸은 비워 두면 계속 "확인 필요"로 남아요. 앱이 기한을 대신 정하지 않아요.'));
+      var edits = [];
+      items.forEach(function (l) {
+        var reasons = evals[l.id].reasons.filter(function (r) { return r.level === 'hold'; });
+        var codes = reasons.map(function (r) { return r.code; });
+        var card = h('div', { class: 'card' }, h('div', { class: 'row between' }, h('strong', null, l.name), h('span', { class: 'small muted' }, fmtQty(l))));
+        var ed = { id: l.id };
+        if (codes.indexOf('no-location') >= 0) { ed.loc = select([['', '선택'], ['fridge', '냉장'], ['freezer', '냉동'], ['room', '실온']], ''); card.appendChild(field('보관 위치', ed.loc)); }
+        if (codes.indexOf('no-date') >= 0) { ed.exp = inp('date', ''); card.appendChild(field('소비기한 (포장에 적힌 날짜)', ed.exp)); }
+        if (codes.indexOf('open-unknown') >= 0 || codes.indexOf('leftover') >= 0 || (codes.indexOf('no-date') >= 0 && l.openedDate)) {
+          ed.useBy = inp('date', ''); card.appendChild(field(l.cookedDate ? '먹일 기한 (보호자가 정함)' : '개봉 후 사용기한 (포장 안내 확인)', ed.useBy));
+        }
+        if (codes.indexOf('unverified') >= 0) { ed.ver = checkRow('입력 내용을 확인했어요', false, function () {}); card.appendChild(ed.ver.el); }
+        var rest = reasons.filter(function (r) { return ['no-location', 'no-date', 'open-unknown', 'leftover', 'unverified'].indexOf(r.code) < 0; });
+        rest.forEach(function (r) { card.appendChild(h('div', { class: 'reasons' }, r.text)); });
+        if (codes.indexOf('label') >= 0 || codes.indexOf('may-contain') >= 0 || codes.indexOf('refreeze') >= 0) card.appendChild(btn('상세 열기 (라벨·해동 확인)', 'small', function () { s.close(); lotSheet(l.id); }));
+        if (codes.indexOf('temp') >= 0) card.appendChild(btn('온도 기록하기', 'small', function () { s.close(); tempSheet(); }));
+        b.appendChild(card); edits.push(ed);
+      });
+      b.appendChild(btn('저장', 'primary block', function () {
+        var changed = 0;
+        S.lots.forEach(function (l) {
+          var ed = edits.filter(function (e) { return e.id === l.id; })[0];
+          if (!ed) return;
+          if (ed.loc && ed.loc.value) { l.location = ed.loc.value; changed++; }
+          if (ed.exp && ed.exp.value) { l.expiry = ed.exp.value; changed++; }
+          if (ed.useBy && ed.useBy.value) { l.useBy = ed.useBy.value; changed++; }
+          if (ed.ver && ed.ver.input.checked) { l.verified = true; changed++; }
+        });
+        s.close(); save(); render();
+        toast(changed ? '저장했어요. 아직 비어 있는 항목은 계속 확인 필요로 남아요' : '입력한 내용이 없어요');
+      }));
+    });
   }
 
   // ---------------- 냉장고 온도 ----------------
