@@ -238,3 +238,5 @@ details[open] > summary::before { content: '▾'; }
 .stepper .qty { min-width: 34px; text-align: center; }
 
 .code { font-family: ui-monospace, Menlo, monospace; font-size: 1.25rem; font-weight: 700; letter-spacing: 0.05em; margin: 6px 0; user-select: all; }
+
+input.num-in[type="number"] { width: 84px; flex: none; min-height: 40px; padding: 4px 10px; border-radius: 999px; text-align: center; }

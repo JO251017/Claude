@@ -528,61 +528,111 @@
     });
   }
 
-  // 모든 재고는 큐브로 소분한 베이스다. 종류·1개당 g·만든 날·먹일 수 있는 기간(보호자 기준, 공식 수치 아님)을 적는다.
+  // ---------------- 베이스 추가 (입력 최소화) ----------------
+  var BASE_PRESETS = { meat: ['소고기', '돼지고기', '닭고기', '흰살생선', '달걀'], veg: ['애호박', '당근', '브로콜리', '감자', '단호박', '시금치', '양파', '고구마', '양배추'], grain: ['진밥 소분', '오트밀 큐브'], soup: ['육수 큐브', '야채 육수 큐브'], fruit: ['바나나', '사과'] };
+  var BASE_G = { grain: 70, soup: 30, meat: 20, veg: 20, fruit: 20 };
+  function presetName(p) { return /큐브|소분/.test(p) ? p : p + ' 큐브'; }
+  // 전에 만든 베이스를 자주 만든 순서로(같은 이름은 하나로). 기간을 알 수 있는 것만 한 번에 추가할 수 있다.
+  function frequentBases() {
+    var m = {};
+    S.lots.filter(function (l) { return l.kind === 'base'; }).forEach(function (l) {
+      var k = R.normalizeName(l.name), e = m[k] || (m[k] = { n: 0, l: l });
+      e.n++; if ((l.purchaseDate || '') >= (e.l.purchaseDate || '')) e.l = l;
+    });
+    return Object.keys(m).map(function (k) { return m[k]; }).sort(function (a, b) { return b.n - a.n || ((b.l.purchaseDate || '') > (a.l.purchaseDate || '') ? 1 : -1); });
+  }
+  function daysOf(l) { return (S.settings.baseDays || {})[R.normalizeName(l.name)] || ((l.purchaseDate && l.expiry) ? R.daysBetween(l.purchaseDate, l.expiry) : 0); }
+  function defaultDaysFor(cat) {
+    var l = S.lots.filter(function (x) { return x.kind === 'base' && R.catOf(x) === cat && daysOf(x) > 0; }).sort(function (a, b) { return (b.purchaseDate || '') > (a.purchaseDate || '') ? 1 : -1; })[0];
+    return l ? daysOf(l) : '';
+  }
+  // 저장 공통 처리: 항목 만들기/고치기, 이름별 기간 기억, 금기 경고
+  function saveBase(edit, f, n) {
+    var savedId = null;
+    mutate(function (st) {
+      var cur = edit && st.lots.filter(function (x) { return x.id === edit.id; })[0];
+      var full = Object.assign({ brand: '', size: '', unit: '개', expiryType: 'self', openedDate: '', useBy: '', thawDate: '', cookedDate: '', processed: false, labelChecked: false, allergens: R.detectAllergens(f.name), mayContain: [], verified: true, status: 'active', kind: 'base', expiry: R.addDays(f.purchaseDate, n), madeQty: f.qty }, f);
+      if (cur) { full.mayContain = cur.mayContain || []; Object.assign(cur, full); savedId = cur.id; } else { savedId = uid(); st.lots.push(Object.assign({ id: savedId, source: 'base' }, full)); }
+      st.settings.baseDays = st.settings.baseDays || {}; st.settings.baseDays[R.normalizeName(f.name)] = n;
+    });
+    var nl = S.lots.filter(function (x) { return x.id === savedId; })[0];
+    if (nl) { var hit = R.evaluateLot(nl, ctx()).reasons.filter(function (r) { return r.code === 'restriction'; }); if (hit.length) restrictionAlert(nl, hit); }
+  }
+  function quickAddBase(l, n) {
+    saveBase(null, { name: l.name, qty: n, cat: R.catOf(l), cubeG: l.cubeG, location: l.location || 'freezer', purchaseDate: today() }, daysOf(l));
+    toast(l.name + ' ' + n + '개를 넣었어요');
+  }
+  // 숫자 칩: 눌러서 입력칸을 채운다(직접 입력도 가능)
+  function numChips(values, input, unit) {
+    var box = h('div', { class: 'chips' });
+    input.classList.add('num-in'); input.placeholder = '직접';
+    function draw() {
+      Array.prototype.slice.call(box.children).forEach(function (c) { if (c !== input) box.removeChild(c); });
+      values.forEach(function (v) { box.insertBefore(chip(v + (unit || ''), String(input.value) === String(v), function () { input.value = v; draw(); }), input); });
+    }
+    box.appendChild(input); input.addEventListener('input', draw); draw(); box.redraw = draw; return box;
+  }
   function baseSheet(prefill, edit) {
-    var pf = edit ? { name: edit.name, cat: R.catOf(edit), cubeG: edit.cubeG, qty: edit.qty, days: (edit.purchaseDate && edit.expiry) ? R.daysBetween(edit.purchaseDate, edit.expiry) : '', location: edit.location } : (prefill || {});
+    var pf = edit ? { name: edit.name, cat: R.catOf(edit), cubeG: edit.cubeG, qty: edit.qty, days: daysOf(edit) || '', location: edit.location } : (prefill || {});
     openSheet(edit ? '베이스 수정' : '베이스 추가', function (b, s) {
       var cat = pf.cat || '', catTouched = !!pf.cat;
-      var name = inp('text', pf.name || '', { placeholder: '예: 소고기 큐브, 육수, 진밥 소분', 'aria-label': '이름' });
-      var gram = inp('number', pf.cubeG || '', { min: '1', step: '1', inputmode: 'numeric', placeholder: '예: 30', 'aria-label': '1개당 g' });
-      var qty = inp('number', pf.qty || '', { min: '1', step: '1', inputmode: 'numeric', placeholder: '예: 10', 'aria-label': '개수' });
+      var name = inp('text', pf.name || '', { placeholder: '이름 (예: 소고기 큐브)', 'aria-label': '이름' });
+      var gram = inp('number', pf.cubeG || '', { min: '1', step: '1', inputmode: 'numeric', placeholder: 'g', 'aria-label': '1개당 g' });
+      var qty = inp('number', pf.qty || '', { min: '1', step: '1', inputmode: 'numeric', placeholder: '개수', 'aria-label': '개수' });
       var made = inp('date', (edit && edit.purchaseDate) || today(), { max: today(), 'aria-label': '만든 날' });
-      var days = inp('number', pf.days || '', { min: '1', step: '1', inputmode: 'numeric', placeholder: '예: 14', 'aria-label': '먹일 수 있는 기간(일)' });
+      var days = inp('number', pf.days || '', { min: '1', step: '1', inputmode: 'numeric', placeholder: '일', 'aria-label': '먹일 수 있는 기간(일)' });
       var loc = select([['freezer', '냉동'], ['fridge', '냉장'], ['room', '실온']], pf.location || 'freezer', { 'aria-label': '보관 위치' });
-      var catBox = h('div', { class: 'chips' });
+
+      // 1) 자주 만드는 베이스: 개수만 탭하면 바로 추가
+      var freq = edit || prefill ? [] : frequentBases().filter(function (e) { return daysOf(e.l) > 0 && e.l.cubeG > 0; }).slice(0, 6);
+      if (freq.length) {
+        var ul = h('ul', { class: 'list card' });
+        freq.forEach(function (e) {
+          var l = e.l, hint = l.madeQty || 10, opts = [];
+          [hint, 5, 10, 15].forEach(function (v) { if (opts.indexOf(v) < 0 && opts.length < 3) opts.push(v); });
+          ul.appendChild(h('li', null, h('div', { class: 'row between' }, h('div', { class: 'grow' }, h('strong', null, l.name), h('div', { class: 'small muted' }, l.cubeG + 'g · ' + daysOf(l) + '일 · ' + e.n + '번 만듦')),
+            h('div', { class: 'row', style: 'gap:6px' }, opts.map(function (v) { return btn(v + '개', 'small', function () { s.close(); quickAddBase(l, v); }, { 'aria-label': l.name + ' ' + v + '개 바로 추가' }); })))));
+        });
+        b.appendChild(h('div', { class: 'field' }, h('div', { class: 'label' }, '자주 만드는 베이스 — 개수를 누르면 바로 추가'), ul));
+        b.appendChild(h('div', { class: 'label', style: 'margin-top:4px' }, '새 베이스'));
+      }
+
+      // 2) 새 베이스: 종류 → 추천 이름 → 숫자 칩
+      var catBox = h('div', { class: 'chips' }), presetBox = h('div', { class: 'chips' });
+      function drawPresets() {
+        presetBox.textContent = '';
+        (BASE_PRESETS[cat] || []).forEach(function (p) { presetBox.appendChild(chip(p, R.normalizeName(name.value) === R.normalizeName(presetName(p)), function () { pickPreset(p); })); });
+      }
       function drawCat() {
         catBox.textContent = '';
-        R.CATS.forEach(function (c) { catBox.appendChild(chip(c[1], cat === c[0], function () { cat = c[0]; catTouched = true; drawCat(); })); });
+        R.CATS.forEach(function (c) { catBox.appendChild(chip(c[1], cat === c[0], function () { cat = c[0]; catTouched = true; drawCat(); if (!gram.value) { gram.value = BASE_G[cat]; gchips.redraw(); } if (!days.value) { days.value = defaultDaysFor(cat); dchips.redraw(); } })); });
+        drawPresets();
       }
+      function pickPreset(p) {
+        name.value = presetName(p); gram.value = BASE_G[cat] || gram.value; gchips.redraw();
+        var d = (S.settings.baseDays || {})[R.normalizeName(name.value)] || defaultDaysFor(cat); if (d) days.value = d; dchips.redraw();
+        drawPresets(); qty.focus();
+      }
+      var gchips = numChips([10, 20, 30, 50, 70], gram, 'g'), qchips = numChips([5, 10, 15, 20], qty, '개'), dchips = numChips([7, 14, 21, 30], days, '일');
+      name.addEventListener('input', function () { if (!catTouched && name.value.trim()) { cat = R.guessCat(name.value); drawCat(); } else drawPresets(); });
       drawCat();
-      name.addEventListener('input', function () { if (!catTouched && name.value.trim()) { cat = R.guessCat(name.value); drawCat(); } });
-      // 전에 만든 베이스는 한 번 탭으로 불러온다(이름·종류·g·기간)
-      var seen = {}, prev = [];
-      S.lots.filter(function (l) { return l.kind === 'base'; }).reverse().forEach(function (l) { var k = R.normalizeName(l.name); if (!seen[k]) { seen[k] = 1; prev.push(l); } });
-      if (prev.length && !edit) {
-        var pc = h('div', { class: 'chips' });
-        prev.slice(0, 12).forEach(function (l) {
-          pc.appendChild(chip(l.name, false, function () {
-            name.value = l.name; cat = R.catOf(l); catTouched = true; gram.value = l.cubeG || ''; loc.value = l.location || 'freezer';
-            var d = (S.settings.baseDays || {})[R.normalizeName(l.name)]; days.value = d || ''; drawCat(); qty.focus();
-          }));
-        });
-        b.appendChild(h('div', { class: 'field' }, h('div', { class: 'label' }, '전에 만든 베이스 (탭하면 불러와요)'), pc));
-      }
+      b.appendChild(h('div', { class: 'field' }, h('div', { class: 'label' }, '종류'), catBox, presetBox));
       b.appendChild(field('이름', name));
-      b.appendChild(h('div', { class: 'field' }, h('div', { class: 'label' }, '종류'), catBox));
-      b.appendChild(h('div', { class: 'two' }, field('1개당 g', gram), field('개수', qty)));
-      b.appendChild(h('div', { class: 'two' }, field('만든 날', made), field('보관 위치', loc)));
-      b.appendChild(field('먹일 수 있는 기간(일)', days, '내가 정한 기준이에요(공식 수치 아님). 한 번 정하면 같은 이름은 기억해요. 만든 날 + 이 기간이 기한이 돼요.'));
-      b.appendChild(h('div', { class: 'btn-row' }, btn('닫기', '', s.close), btn('재고에 넣기', 'primary', function () {
+      b.appendChild(h('div', { class: 'field' }, h('div', { class: 'label' }, '1개당 g'), gchips));
+      b.appendChild(h('div', { class: 'field' }, h('div', { class: 'label' }, '개수'), qchips));
+      b.appendChild(h('div', { class: 'field' }, h('div', { class: 'label' }, '먹일 수 있는 기간 (내가 정한 기준, 공식 수치 아님)'), dchips));
+      b.appendChild(h('details', edit ? { open: 'open' } : null, h('summary', { class: 'small' }, '만든 날 · 보관 위치 (보통 오늘·냉동)'), h('div', { class: 'two' }, field('만든 날', made), field('보관 위치', loc))));
+      b.appendChild(h('div', { class: 'btn-row' }, btn('닫기', '', s.close), btn(edit ? '저장' : '재고에 넣기', 'primary', function () {
         var nm = name.value.trim(), q = parseInt(qty.value, 10), g = parseInt(gram.value, 10), n = parseInt(days.value, 10);
-        if (!nm) { toast('이름을 입력하세요'); return; }
+        if (!nm) { toast('이름을 입력하거나 추천 이름을 누르세요'); return; }
         if (!cat) { toast('종류를 골라 주세요'); return; }
-        if (!(g > 0)) { toast('1개당 g을 입력하세요'); return; }
-        if (!(q > 0)) { toast('개수를 확인하세요'); return; }
+        if (!(g > 0)) { toast('1개당 g을 정해 주세요'); return; }
+        if (!(q > 0)) { toast('개수를 정해 주세요'); return; }
         if (!R.parseYmd(made.value)) { toast('날짜를 확인하세요'); return; }
         if (!(n > 0)) { toast('먹일 수 있는 기간(일)을 정해 주세요'); return; }
         s.close();
-        var savedId = null;
-        mutate(function (st) {
-          var f = { name: nm, brand: '', size: '', qty: q, unit: '개', cat: cat, cubeG: g, location: loc.value, purchaseDate: made.value, expiry: R.addDays(made.value, n), expiryType: 'self', openedDate: '', useBy: '', thawDate: '', cookedDate: '', processed: false, labelChecked: false, allergens: R.detectAllergens(nm), mayContain: [], verified: true, status: 'active', kind: 'base' };
-          var cur = edit && st.lots.filter(function (x) { return x.id === edit.id; })[0];
-          if (cur) { f.mayContain = cur.mayContain || []; Object.assign(cur, f); savedId = cur.id; } else { savedId = uid(); st.lots.push(Object.assign({ id: savedId, source: 'base' }, f)); }
-          st.settings.baseDays = st.settings.baseDays || {}; st.settings.baseDays[R.normalizeName(nm)] = n;
-        });
+        saveBase(edit, { name: nm, qty: q, cat: cat, cubeG: g, location: loc.value, purchaseDate: made.value }, n);
         toast(edit ? '고쳤어요' : '베이스를 재고에 넣었어요');
-        var nl = S.lots.filter(function (x) { return x.id === savedId; })[0];
-        if (nl) { var hit = R.evaluateLot(nl, ctx()).reasons.filter(function (r) { return r.code === 'restriction'; }); if (hit.length) restrictionAlert(nl, hit); }
       })));
       if (edit) b.appendChild(h('div', { class: 'btn-row' }, btn('또 만들기', '', function () { s.close(); baseSheet(remakeOf(edit)); }), btn('다 씀', '', function () { s.close(); mutate(function (st) { st.lots.forEach(function (l) { if (l.id === edit.id) l.status = 'used'; }); }); }),
         btn('폐기', '', function () { s.close(); mutate(function (st) { st.lots.forEach(function (l) { if (l.id === edit.id) l.status = 'discarded'; }); }); }),
