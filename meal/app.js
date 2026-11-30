@@ -32,7 +32,7 @@
     return {
       v: 1, setupDone: false, deviceName: '',
       child: { nick: '', birth: '', texture: '' },
-      restrictions: [], restrictionsReviewed: false, tried: [], lots: [], aliases: {},
+      restrictions: [], restrictionsReviewed: false, tried: [], lots: [],
       candidates: [], plan: {}, logs: [], reactions: [], lastPrompt: null,
       temps: [], shelfHistory: {}, createdAt: new Date().toISOString(),
       settings: { groqKey: '', obsDays: 3, notify: false, lastNotified: '', tempEveryDays: 7, labelMode: 'easy', imgConsent: false, backupEveryDays: 7, lastBackup: '', backupSnooze: '', persisted: false, estimateExpiry: true, produceDays: 0, learnShelf: true, baseDays: {} }

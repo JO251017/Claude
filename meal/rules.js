@@ -192,7 +192,6 @@
     { words: ['소시지', '비엔나'], text: '1cm 미만으로 잘게 잘라야 하는 음식', src: 'childcare2025' }
   ];
   var CHOKE = ['통땅콩', '땅콩', '포도', '생당근', '날당근', '익히지 않은 당근', '견과', '호두', '잣', '아몬드', '캐슈'];
-  var FRESH_SINGLE = ['쌀', '찹쌀', '감자', '고구마', '당근', '애호박', '호박', '단호박', '양파', '브로콜리', '시금치', '양배추', '무', '콜리플라워', '소고기', '쇠고기', '닭고기', '닭가슴살', '돼지고기', '달걀', '계란', '바나나', '사과', '배', '귤', '오이', '파프리카', '버섯', '대파', '마늘'];
 
   // ---------- 날짜 ----------
   function pad(n) { return (n < 10 ? '0' : '') + n; }
@@ -508,78 +507,6 @@
     return res;
   }
 
-  // ---------- 주문 텍스트 ----------
-  var PII_LINE = /(\d{2,3}-\d{3,4}-\d{4})|(\d{4}[- ]\d{4}[- ]\d{4}[- ]\d{4})|(주소|배송지|받는\s*분|수령인|수취인|연락처|휴대폰|전화|카드|계좌|결제\s*수단|결제수단|우편번호|공동현관|현관)|((서울|부산|대구|인천|광주|대전|울산|세종|경기|강원|충북|충남|전북|전남|경북|경남|제주).*(구|군|시).*(로|길|동)\s*\d)/;
-
-  function scrubPII(text) {
-    return String(text || '').split(/\r?\n/).filter(function (l) { return !PII_LINE.test(l); }).join('\n');
-  }
-
-  var NOISE_LINE = /^(주문\s*(번호|일|일시|내역|상세|완료)|결제|배송(비|중|완료|예정|상태)?|합계|총\s|할인|쿠폰|적립|상품\s*금액|도착|예정|영수증|판매자|로켓|새벽|판매|구매|카드|원$|포인트|캐시|주문하신|감사합니다|문의|고객센터|반품|교환\s*신청|리뷰|재구매|장바구니|바로구매)/;
-  var PRICE = /[\d,]+\s*원/g;
-  var STATUS_CANCEL = /(취소|품절|환불|결품|반품\s*완료)/;
-  var STATUS_SUBST = /(대체\s*상품|대체|교환)/;
-
-  function parseOrderLine(raw, aliases) {
-    var line = raw.trim();
-    if (!line) return null;
-    var status = 'normal';
-    if (STATUS_CANCEL.test(line)) status = 'cancelled';
-    else if (STATUS_SUBST.test(line)) status = 'substituted';
-    if (/^[\d,.\s원]+$/.test(line)) return null;
-    if (/^\d{4}[.\-/]\s?\d{1,2}[.\-/]\s?\d{1,2}/.test(line)) return null;
-    if (NOISE_LINE.test(line) && !/\d+\s*(g|kg|ml|개|팩|봉|입)/i.test(line)) return null;
-
-    var brand = '';
-    var bm = /^\s*[\[(]([^\])]{1,15})[\])]/.exec(line);
-    if (bm) brand = bm[1];
-
-    var qty = 1;
-    var qm = /(?:수량\s*[:：]?\s*(\d{1,3}))|(?:[x×X*]\s*(\d{1,3})(?!\d))|(?:(\d{1,3})\s*(?:개|팩|봉|통|병|박스|세트)(?!\s*입))/.exec(line);
-    if (qm) qty = +(qm[1] || qm[2] || qm[3]);
-
-    var size = '';
-    var sm = /(\d+(?:\.\d+)?)\s*(kg|g|ml|l|리터|입|구)(?![가-힣a-z])/i.exec(line);
-    if (sm) size = sm[1] + sm[2];
-
-    var name = line
-      .replace(PRICE, ' ')
-      .replace(/(?:수량\s*[:：]?\s*\d{1,3}\s*개?)/g, ' ')
-      .replace(/[x×X*]\s*\d{1,3}(?!\d)/g, ' ')
-      .replace(/\d{1,3}\s*(?:개|팩|봉|통|병|박스|세트)(?!\s*입)/g, ' ')
-      .replace(/\d+(?:\.\d+)?\s*(?:kg|g|ml|l|리터|입|구)(?![가-힣a-z])/gi, ' ')
-      .replace(/(취소|품절|환불|결품|대체\s*상품|대체|교환|완료|됨)/g, ' ')
-      .replace(/^\s*[\[(][^\])]{1,15}[\])]/, ' ')
-      .replace(/[|,·]/g, ' ')
-      .replace(/\s+/g, ' ')
-      .trim();
-    var hasPrice = /[\d,]+\s*원/.test(line);
-    if (!name || /^[\d\s]+$/.test(name)) return null;
-    // 쌀·무·배처럼 한 글자 식품명은 가격·수량·규격이 함께 있을 때만 상품 줄로 본다.
-    if (name.length < 2 && !(size || qm || hasPrice)) return null;
-
-    // 매장 이름만 있는 머리글 줄(예: "쿠팡 로켓프레시 주문")은 상품이 아니다.
-    if (detectStore(name) && !(size || qm || hasPrice)) return null;
-    var key = normalizeName(name);
-    var alias = aliases && aliases[key];
-    var confidence = alias ? 'high' : (size || qm || hasPrice ? 'mid' : 'low');
-    return { raw: raw.trim(), name: alias ? alias.name : name, brand: brand, qty: qty, size: size, status: status, confidence: confidence, alias: alias || null, key: key };
-  }
-
-  function parseOrderText(text, aliases) {
-    var safe = scrubPII(text);
-    var out = [];
-    safe.split(/\r?\n/).forEach(function (l) {
-      var r = parseOrderLine(l, aliases);
-      if (r) out.push(r);
-    });
-    return out;
-  }
-
-  function guessProcessed(name) {
-    return !containsAny(name, FRESH_SINGLE);
-  }
-
   // ---------- 외부 AI 프롬프트 / 답변 ----------
   function buildRecipePrompt(opts) {
     // opts: {ageMonths, textureLabel, allowed:[{code,name,qty,unit,location,days}], triedNames, recent:[], count, maxMinutes}
@@ -802,21 +729,12 @@
       cat: { label: '내 기록 기반', srcs: [], note: '같은 상품 ' + arr.length + '번 입력 기록 중 받은 날부터 소비기한까지 가장 짧았던 ' + days + '일' } };
   }
 
-  function detectStore(text) {
-    var t = String(text || '');
-    if (/쿠팡|로켓|coupang/i.test(t)) return 'coupang';
-    if (/오아시스|oasis/i.test(t)) return 'oasis';
-    if (/네이버|스마트스토어|npay|n배송|naver/i.test(t)) return 'naver';
-    return null;
-  }
-
   var api = {
     RULESET: RULESET, SRC: SRC, RULES: RULES, ALLERGENS: ALLERGENS, ALLERGEN_BY_KEY: ALLERGEN_BY_KEY,
-    KIND_LABEL: KIND_LABEL, SEASONING: SEASONING, CHOKE: CHOKE, FRESH_SINGLE: FRESH_SINGLE,
+    KIND_LABEL: KIND_LABEL, SEASONING: SEASONING, CHOKE: CHOKE,
     MEAL_PLAN: MEAL_PLAN, slotFit: slotFit, CATS: CATS, guessCat: guessCat, catOf: catOf, composeMenus: composeMenus, ymd: ymd, parseYmd: parseYmd, daysBetween: daysBetween, addDays: addDays, ageMonths: ageMonths,
     normalizeName: normalizeName, detectAllergens: detectAllergens, checkText: checkText, scanRecipeText: scanRecipeText,
-    evaluateLot: evaluateLot, estimateShelf: estimateShelf, parseLooseDate: parseLooseDate, isProduce: isProduce, recordShelf: recordShelf, learnedShelf: learnedShelf, detectStore: detectStore, SHELF: SHELF, evaluateRecipe: evaluateRecipe, effectiveExpiry: effectiveExpiry, foodTried: foodTried,
-    scrubPII: scrubPII, parseOrderText: parseOrderText, guessProcessed: guessProcessed,
+    evaluateLot: evaluateLot, estimateShelf: estimateShelf, parseLooseDate: parseLooseDate, isProduce: isProduce, recordShelf: recordShelf, learnedShelf: learnedShelf, SHELF: SHELF, evaluateRecipe: evaluateRecipe, effectiveExpiry: effectiveExpiry, foodTried: foodTried,
     GUIDE: GUIDE, GUIDE_TOPICS: GUIDE_TOPICS, guideFor: guideFor, sizeHintFor: sizeHintFor, TEXTURE_WORDS: TEXTURE_WORDS,
     buildRecipePrompt: buildRecipePrompt, extractJson: extractJson, parseAiAnswer: parseAiAnswer, restrictionLabel: restrictionLabel
   };

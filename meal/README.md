@@ -14,7 +14,7 @@ node --check meal/app.js && node meal/rules.test.js
 ```
 
 ## 구조
-- `rules.js` — 안전 판정 규칙·출처·주문 텍스트 파서·AI 프롬프트/답변 검사 (AI 미사용, Node에서도 실행됨)
+- `rules.js` — 안전 판정 규칙·출처·큐브 조합·AI 프롬프트/답변 검사 (AI 미사용, Node에서도 실행됨)
 - `recipes.js` — 보호자 검토용 기본 레시피 샘플
 - `app.js` / `style.css` / `index.html` — 화면과 상태 (데이터는 기기 localStorage)
 

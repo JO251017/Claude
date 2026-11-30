@@ -96,30 +96,6 @@ t('기본 레시피에는 조미·질식 단어가 없다', () => {
   });
 });
 
-t('주문 텍스트: 수량·규격·취소·대체 파싱', () => {
-  const txt = [
-    '주문번호 1234567', '받는분 홍길동', '서울시 강남구 테헤란로 123',
-    '[풀무원] 국산 두부 300g 2개 3,980원',
-    '아기 애호박 1개 1,500원',
-    '오트밀 500g x3 취소',
-    '대체상품 당근 500g 1봉 2,000원', '결제금액 9,000원'
-  ].join('\n');
-  const rows = R.parseOrderText(txt, {});
-  assert.strictEqual(rows.length, 4, JSON.stringify(rows));
-  assert.strictEqual(rows[0].qty, 2); assert.strictEqual(rows[0].size, '300g'); assert.strictEqual(rows[0].brand, '풀무원');
-  assert.strictEqual(rows[2].status, 'cancelled'); assert.strictEqual(rows[2].qty, 3);
-  assert.strictEqual(rows[3].status, 'substituted');
-});
-t('주문 텍스트: 개인정보 줄은 제거', () => {
-  const out = R.scrubPII('두부 300g\n연락처 010-1234-5678\n배송지: 서울시 강남구 테헤란로 123\n카드 1234-5678-9012-3456');
-  assert.strictEqual(out.trim(), '두부 300g');
-});
-t('별칭 자동 매칭', () => {
-  const aliases = {}; aliases[R.normalizeName('국산 두부')] = { name: '두부', processed: false, location: 'fridge' };
-  const rows = R.parseOrderText('[풀무원] 국산 두부 300g 2개', aliases);
-  assert.strictEqual(rows[0].name, '두부'); assert.strictEqual(rows[0].confidence, 'high');
-});
-
 t('AI 답변 파싱: 코드·형식 검사', () => {
   const map = { I1: { id: 'a', name: '두부' }, I2: { id: 'b', name: '쌀' } };
   const ans = '설명입니다\n```json\n{"menus":[{"name":"두부죽","minutes":15,"ingredients":[{"id":"I1","amount":"1/4모"},{"id":"I2","amount":"1컵"}],"steps":["끓인다"]},{"name":"가짜","ingredients":[{"id":"I9"}],"steps":["x"]}]}\n```';
@@ -138,11 +114,6 @@ function t2() {
   assert.strictEqual(R.evaluateLot(lot({ name: '쌀과자', processed: true, labelChecked: true, mayContain: ['peanut'] }), ctx).state, 'hold');
   console.log('ok - 혼입 가능 문구는 hold');
 }
-(function () {
-  const rows = R.parseOrderText('쌀 1kg 1봉 5,000원\n무 1개 1,200원\n배\n감사합니다', {});
-  assert.deepStrictEqual(rows.map(r => r.name), ['쌀', '무']);
-  console.log('ok - 한 글자 식품명(쌀·무)은 가격·수량이 있으면 인식');
-})();
 (function () {
   const fridge = (temp) => ({ today, ageMonths: 13, restrictions: [], tried: [], temps: { fridge: { temp }, freezer: { temp: -20 } } });
   const L = (o) => lot(o);
@@ -229,12 +200,7 @@ function t2() {
   assert.strictEqual(R.evaluateLot(meat(), { ...c, estimateExpiry: false }).state, 'check');
   // 냉장고 온도 초과면 추정 기한이 있어도 보류
   assert.strictEqual(R.evaluateLot(meat(), { ...c, temps: { fridge: { temp: 7 } } }).state, 'hold');
-  // 매장 감지
-  assert.strictEqual(R.detectStore('쿠팡 로켓프레시 주문'), 'coupang');
-  assert.strictEqual(R.detectStore('오아시스마켓 주문내역'), 'oasis');
-  assert.strictEqual(R.detectStore('네이버 스마트스토어'), 'naver');
-  assert.strictEqual(R.detectStore('두부 300g'), null);
-  console.log('ok - 받은 날 기준 기한 추정: 소고기 2일·생선 1일·달걀 7일·냉동 30일, 제외 조건, 우선순위, 온도 연동, 매장 감지');
+  console.log('ok - 받은 날 기준 기한 추정: 소고기 2일·생선 1일·달걀 7일·냉동 30일, 제외 조건, 우선순위, 온도 연동');
 })();
 (function () {
   const m = (name) => lot({ name, expiry: '', purchaseDate: today, location: 'fridge' });
@@ -243,11 +209,6 @@ function t2() {
   assert.strictEqual(R.estimateShelf(m('한우 장조림')), null);
   assert.strictEqual(R.estimateShelf(m('양념 소불고기')), null);
   console.log('ok - "국산"·"볶음용"은 날고기로 추정, 장조림·양념육은 제외');
-})();
-(function () {
-  const rows = R.parseOrderText('쿠팡 로켓프레시 주문\n오아시스마켓 주문내역\n[쿠팡] 소고기 300g 1팩 12,900원', {});
-  assert.deepStrictEqual(rows.map(r => r.name), ['소고기']);
-  console.log('ok - 매장 머리글 줄은 상품에서 제외');
 })();
 (function () {
   const T = '2026-11-30';
