@@ -307,7 +307,9 @@
     screen.textContent = '';
     ({ today: renderToday, plan: renderPlan, stock: renderStock, log: renderLog, settings: renderSettings })[tab]();
     renderTabbar();
+    refreshers = refreshers.filter(function (f) { return f(); });
   }
+  var refreshers = []; // 열려 있는 시트가 화면 갱신 때 함께 다시 그려지도록(true를 돌려주면 계속 유지)
   function head(title, sub, action) {
     return h('div', { class: 'page-head' }, h('div', null, h('h1', null, title), sub ? h('div', { class: 'sub' }, sub) : null), action || null);
   }
@@ -629,7 +631,8 @@
 
   // ---------------- 식단(주간) ----------------
   function renderPlan() {
-    screen.appendChild(head('식단', '주간 검토·승인'));
+    screen.appendChild(head('식단', '날짜를 누르면 끼니별로 정해요'));
+    screen.appendChild(calendarView());
     screen.appendChild(h('div', { class: 'card' }, h('h3', null, '외부 AI로 이번 주 후보 받기'),
       h('p', { class: 'small muted' }, '앱이 만든 요청문을 ChatGPT 등에 붙여넣고, 받은 답을 다시 붙여넣어요. 주 1회면 충분해요.'),
       h('div', { class: 'btn-row' }, btn('1. 요청문 만들기', 'primary', promptSheet), btn('2. 답변 붙여넣기', '', pasteSheet))));
@@ -644,26 +647,71 @@
             btn('삭제', '', function () { mutate(function (s) { s.candidates = s.candidates.filter(function (x) { return x.id !== rc.id; }); }); }))));
       });
     }
-    screen.appendChild(h('h2', null, '이번 주'));
-    for (var i = 0; i < 7; i++) {
-      (function (off) {
-        var date = R.addDays(today(), off), day = S.plan[date] || {};
-        var card = h('div', { class: 'card' }, h('h3', null, dayLabel(off)));
-        SLOTS.forEach(function (sl) {
-          var p = day[sl];
-          card.appendChild(h('button', { type: 'button', class: 'lot', style: 'padding:8px 0;min-height:44px;align-items:center', onclick: function () { p ? planDetail(date, sl) : pickMenu(date, sl); } },
-            h('span', { class: 'small muted', style: 'width:34px' }, sl), h('span', { class: 'grow ' + (p ? '' : 'muted') }, p ? p.name : '비어 있음'),
-            p ? badge(p.status === 'cooked' ? 'ok' : 'hold', p.status === 'cooked' ? '완료' : '승인') : badge('', '+')));
-        });
-        screen.appendChild(card);
-      })(i);
-    }
     screen.appendChild(btn('이번 주 식단 공유하기', 'block', function () {
       var lines = ['[이번 주 아기 식단]'];
       for (var k = 0; k < 7; k++) { var d = R.addDays(today(), k), dd = S.plan[d] || {}; var row = SLOTS.map(function (sl) { return dd[sl] ? sl + ' ' + dd[sl].name + (dd[sl].status === 'approved' ? '' : '(완료)') : null; }).filter(Boolean); if (row.length) lines.push(fmtDate(d) + ': ' + row.join(' / ')); }
       if (lines.length === 1) { toast('승인된 식단이 없어요'); return; }
       shareText('이번 주 아기 식단', lines.join('\n'));
     }));
+  }
+
+  // ---------------- 식단 달력 ----------------
+  var calMonth = today().slice(0, 7);
+  function pad2(n) { return (n < 10 ? '0' : '') + n; }
+  function calendarView() {
+    var y = +calMonth.slice(0, 4), m = +calMonth.slice(5, 7), first = new Date(y, m - 1, 1).getDay(), dim = new Date(y, m, 0).getDate();
+    var box = h('div', { class: 'card' }), t = today();
+    function shift(n) { var d = new Date(y, m - 1 + n, 1); calMonth = d.getFullYear() + '-' + pad2(d.getMonth() + 1); render(); }
+    box.appendChild(h('div', { class: 'row between' }, btn('‹', 'small', function () { shift(-1); }, { 'aria-label': '이전 달' }), h('strong', null, y + '년 ' + m + '월'),
+      h('span', { class: 'row' }, btn('오늘', 'small', function () { calMonth = t.slice(0, 7); render(); }), btn('›', 'small', function () { shift(1); }, { 'aria-label': '다음 달' }))));
+    var grid = h('div', { class: 'cal', role: 'grid', 'aria-label': y + '년 ' + m + '월 식단 달력' });
+    '일월화수목금토'.split('').forEach(function (w) { grid.appendChild(h('div', { class: 'cal-w', role: 'columnheader' }, w)); });
+    for (var k = 0; k < first; k++) grid.appendChild(h('div', { class: 'cal-e' }));
+    var planned = 0, cooked = 0;
+    for (var d = 1; d <= dim; d++) {
+      (function (day) {
+        var date = y + '-' + pad2(m) + '-' + pad2(day), pl = S.plan[date] || {}, label = [];
+        var marks = SLOTS.map(function (sl) {
+          var p = pl[sl];
+          if (p) { planned++; if (p.status === 'cooked') cooked++; }
+          label.push(sl + ' ' + (p ? (p.status === 'cooked' ? '완료' : '승인') : '없음'));
+          return h('i', { class: 'cal-m ' + (p ? (p.status === 'cooked' ? 'done' : 'plan') : '') }, sl[0]);
+        });
+        grid.appendChild(h('button', { type: 'button', class: 'cal-d' + (date === t ? ' today' : ''), role: 'gridcell', 'aria-label': m + '월 ' + day + '일, ' + label.join(', '), onclick: function () { dayDetail(date); } },
+          h('span', { class: 'cal-n' }, String(day)), h('span', { class: 'cal-ms' }, marks)));
+      })(d);
+    }
+    box.appendChild(grid);
+    box.appendChild(h('div', { class: 'small muted', style: 'margin-top:10px' }, '아침·점심·저녁 표시: ', h('i', { class: 'cal-m plan' }, '승인'), ' ', h('i', { class: 'cal-m done' }, '완료'), ' ', h('i', { class: 'cal-m' }, '없음')));
+    box.appendChild(h('div', { class: 'small', style: 'margin-top:6px' }, m + '월 식단 ' + planned + '끼 중 완료 ' + cooked + '끼'));
+    return box;
+  }
+  function slotLine(p) {
+    return (p.ingredients || []).map(function (i) { return i.label + (i.deducted ? ' ' + i.deducted + '개' : ''); }).join(' · ');
+  }
+  function dayDetail(date) {
+    openSheet(fmtDate(date) + (date === today() ? ' · 오늘' : ''), function (b, s) {
+      var wrap = h('div', { class: 'stack' }); b.appendChild(wrap);
+      function draw() {
+        if (!wrap.isConnected) return false;
+        wrap.textContent = '';
+        var day = S.plan[date] || {};
+        SLOTS.forEach(function (sl) {
+          var p = day[sl], tag = R.MEAL_PLAN.slots[sl].label;
+          if (!p) {
+            wrap.appendChild(h('div', { class: 'card' }, h('div', { class: 'row between' }, h('div', { class: 'grow' }, h('h3', null, sl + ' · ' + tag), h('div', { class: 'small muted' }, '아직 정하지 않았어요')),
+              btn('메뉴 고르기', 'primary small', function () { pickMenu(date, sl); }))));
+            return;
+          }
+          wrap.appendChild(h('div', { class: 'card' }, h('div', { class: 'row between' }, h('div', { class: 'grow' }, h('h3', null, sl + ' · ' + p.name), h('div', { class: 'small muted' }, slotLine(p) + (p.totalG ? ' · ' + p.totalG + 'g' : ''))),
+            badge(p.status === 'cooked' ? 'ok' : 'hold', p.status === 'cooked' ? '완료' : '승인')),
+            h('div', { class: 'btn-row' }, p.status === 'approved' ? btn('조리 시작', 'primary', function () { s.close(); startCook(date, sl); }) : btn('기록 보기', '', function () { s.close(); go('log'); }),
+              btn('자세히', '', function () { planDetail(date, sl); }))));
+        });
+        return true;
+      }
+      draw(); refreshers.push(draw);
+    });
   }
 
   function promptSheet() {
