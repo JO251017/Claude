@@ -232,3 +232,56 @@ function t2() {
   assert.deepStrictEqual(rows.map(r => r.name), ['소고기']);
   console.log('ok - 매장 머리글 줄은 상품에서 제외');
 })();
+(function () {
+  const T = '2026-11-30';
+  const P = (x) => R.parseLooseDate(x, T);
+  assert.strictEqual(P('1205'), '2026-12-05');
+  assert.strictEqual(P('12/5'), '2026-12-05');
+  assert.strictEqual(P('12.05'), '2026-12-05');
+  assert.strictEqual(P('26.12.05'), '2026-12-05');
+  assert.strictEqual(P('2026-12-05'), '2026-12-05');
+  assert.strictEqual(P('20261205'), '2026-12-05');
+  assert.strictEqual(P('261205'), '2026-12-05');
+  assert.strictEqual(P('12월 5일'), '2026-12-05');
+  assert.strictEqual(P('125'), '2027-01-25');            // 3자리는 M DD → 1월 25일: 60일 넘게 지난 날짜라 내년으로
+  assert.strictEqual(P('0105'), '2027-01-05');           // 연도 생략 + 이미 많이 지난 달 → 내년
+  assert.strictEqual(P('1125'), '2026-11-25');           // 5일 전은 그대로(이미 지난 기한 감지용)
+  assert.strictEqual(P('1331'), null); assert.strictEqual(P('0230'), null); assert.strictEqual(P(''), null); assert.strictEqual(P('abc'), null);
+  console.log('ok - 날짜 빠른 입력: 1205·12/5·26.12.05·20261205·12월 5일, 잘못된 날짜는 거부, 연도 생략 처리');
+})();
+(function () {
+  const c = { today, ageMonths: 13, restrictions: [], tried: [], produceDays: 5, temps: {} };
+  const v = (name, o) => lot({ name, expiry: '', purchaseDate: today, location: 'fridge', ...o });
+  // 채소 기본값: 설정 시 받은 날 + 5일, 미설정(0)이면 확인 필요
+  let e = R.evaluateLot(v('애호박'), c);
+  assert.strictEqual(e.state, 'ok'); assert(e.estimated); assert.strictEqual(e.expiryDate, R.addDays(today, 5));
+  assert.strictEqual(R.evaluateLot(v('애호박'), { ...c, produceDays: 0 }).state, 'hold');
+  assert(R.isProduce('무') && R.isProduce('국산 당근 500g') && !R.isProduce('두부') && !R.isProduce('무항생제 닭가슴살'));
+  assert.strictEqual(R.evaluateLot(v('냉동 애호박', { location: 'freezer' }), c).state, 'hold');  // 냉동 채소는 추정 안 함
+  // 공식 자료가 있는 품목이 채소 기본값보다 우선(소고기는 2일)
+  assert.strictEqual(R.estimateShelf(v('소고기 당근 볶음용'), { produceDays: 5 }).days, 2);
+  // 가공식품 채소(예: 당근 주스)는 기본값 미적용
+  assert.strictEqual(R.estimateShelf(v('당근 주스', { processed: true }), { produceDays: 5 }), null);
+  console.log('ok - 채소·과일 기본 보관일: 설정 시 자동, 미설정이면 확인 필요, 냉동·가공식품 제외, 공식 자료 품목 우선');
+})();
+(function () {
+  const v = (o) => lot({ name: '풀무원 국산 두부 300g', expiry: '', purchaseDate: today, location: 'fridge', processed: true, labelChecked: true, ...o });
+  let h = {};
+  const rec = (days) => { h = R.recordShelf(h, v({ purchaseDate: '2026-11-01', expiry: R.addDays('2026-11-01', days) })); };
+  rec(10); rec(12);
+  const c = (history) => ({ today, ageMonths: 13, restrictions: [], tried: [], shelfHistory: history, temps: {} });
+  assert.strictEqual(R.evaluateLot(v(), c(h)).state, 'hold');                 // 기록 2번: 아직 추정 안 함
+  rec(9);                                                                      // 3번째 기록
+  let e = R.evaluateLot(v(), c(h));
+  assert.strictEqual(e.state, 'ok'); assert(e.estimated); assert.strictEqual(e.expiryDate, R.addDays(today, 9));   // 가장 짧은 9일
+  assert(/내 기록 기반/.test(e.reasons.find(r => r.code === 'estimated').text));
+  // 같은 상품이라도 용량이 다른 이름이면 같은 키로 묶인다 / 다른 상품은 별개
+  assert.strictEqual(R.estimateShelf(v({ name: '풀무원 국산 두부 500g' }), { history: h }).days, 9);
+  assert.strictEqual(R.estimateShelf(v({ name: '연두부' }), { history: h }), null);
+  // 끄면 추정 안 함 / 포장 날짜 입력하면 그 값 우선
+  assert.strictEqual(R.evaluateLot(v(), { ...c(h), learnShelf: false }).state, 'hold');
+  assert(!R.evaluateLot(v({ expiry: R.addDays(today, 20) }), c(h)).estimated);
+  // 비정상 기록(음수·너무 큼)은 무시
+  assert.deepStrictEqual(R.recordShelf({}, v({ purchaseDate: '2026-11-10', expiry: '2026-11-01' })), {});
+  console.log('ok - 내 기록 기반 추정: 3회 이상·가장 짧은 값, 이름 정규화, 끄기·직접 입력 우선');
+})();

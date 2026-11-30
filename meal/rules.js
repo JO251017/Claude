@@ -141,6 +141,12 @@
     { id: 'shelf-estimate', type: '앱 추정(출처 기반)', src: 'mfdsShelf', src2: 'gumiShelf',
       text: '포장에 소비기한이 없는 신선 날식품은 공식·지자체 자료의 최대 냉장보관 기간으로 추정한다: 익히지 않은 식육·어패류 1~2일(식약처 2014, 5℃), 쇠고기 냉장 3일·돼지·닭 2일·생선 1일·달걀 7일(구미시 보건소, 4℃). 냉동은 쇠고기 1개월, 돼지·닭·생선 15일(구미시).',
       app: '받은 날(재고 입력일)을 기준으로 출처들 중 가장 짧은 값을 쓴다(소고기 2일, 돼지·닭 2일, 생선 1일, 다진 고기 1일, 달걀 7일, 냉동 소고기 30일·돼지·닭·생선 15일). 포장된 가공식품·개봉·해동·조리한 음식은 추정하지 않는다. 포장의 소비기한을 입력하면 그 값이 우선하며, 냉장고 온도가 기준을 넘으면 추정도 보류된다.' },
+    { id: 'produce-default', type: '앱 추정(보호자 설정)', src: null,
+      text: '채소·과일은 가정용 보관일수의 공식 수치를 확인하지 못했다(데이터 없음).',
+      app: '보호자가 설정에서 한 번 정한 "채소·과일 기본 보관일(예: 5일)"을 받은 날에 더해 기한으로 쓴다. 공식 수치가 아니라 보호자의 기준이며, 상태가 이상하면 날짜와 상관없이 쓰지 않는다.' },
+    { id: 'learned-shelf', type: '앱 추정(내 기록)', src: null,
+      text: '같은 상품을 3번 이상 소비기한과 함께 입력한 기록이 있으면, 받은 날부터 소비기한까지 남은 일수 중 가장 짧은 값을 쓴다.',
+      app: '자주 사는 두부·우유 등의 날짜 입력을 줄이기 위한 보조 추정이다. 공식 수치가 아니고 제품마다 날짜가 다를 수 있으므로 "내 기록 기반 추정"으로 표시하고, 포장 날짜를 입력하면 그 값이 우선한다. 설정에서 끌 수 있다.' },
     { id: 'unknown-open', type: '앱 보수 규칙', src: null,
       text: '개봉 후 사용기한의 일반 공식 수치는 확인하지 못했다(데이터 없음).',
       app: '개봉한 재고는 포장 안내를 보고 보호자가 사용기한을 입력해야 사용 가능으로 본다.' }
@@ -306,14 +312,14 @@
       return res;
     }
     var printed = effectiveExpiry(lot);
-    var est = (!printed && ctx.estimateExpiry !== false) ? estimateShelf(lot) : null;
+    var est = (!printed && ctx.estimateExpiry !== false) ? estimateShelf(lot, { produceDays: ctx.produceDays, history: ctx.shelfHistory, learn: ctx.learnShelf }) : null;
     var exp = printed || (est && est.date);
     res.expiryDate = exp || null; res.estimated = !!est; res.est = est;
     if (exp) {
       res.days = daysBetween(ctx.today, exp);
-      if (res.days < 0) { res.expired = true; add('exclude', 'expired', (est ? '추정 기한 경과 (받은 날 ' + est.received + ' + ' + est.days + '일)' : '기한 경과 (' + exp + ')'), est ? est.cat.srcs[0] : 'mfdsExpiry'); }
+      if (res.days < 0) { res.expired = true; add('exclude', 'expired', (est ? '추정 기한 경과 (받은 날 ' + est.received + ' + ' + est.days + '일)' : '기한 경과 (' + exp + ')'), est ? ((est.cat.srcs && est.cat.srcs[0]) || null) : 'mfdsExpiry'); }
       else if (res.days <= 2) res.soon = true;
-      if (est) res.reasons.push({ level: 'info', code: 'estimated', text: '포장 표시가 없어 받은 날(' + est.received + ') 기준으로 추정한 기한이에요: ' + est.cat.label + ' ' + (est.loc === 'fridge' ? '냉장' : '냉동') + ' ' + est.days + '일 (' + est.cat.note + ')', src: est.cat.srcs[0] });
+      if (est) res.reasons.push({ level: 'info', code: 'estimated', text: '포장 날짜를 입력하지 않아 받은 날(' + est.received + ') 기준으로 추정한 기한이에요: ' + est.cat.label + (est.guardian || est.learned ? ' — ' : ' ' + (est.loc === 'fridge' ? '냉장' : '냉동') + ' ' + est.days + '일 — ') + est.cat.note, src: (est.cat.srcs && est.cat.srcs[0]) || null });
     }
     checkText(lot.name, ctx, { tags: lot.allergens }).forEach(function (r) { add(r.level, r.code, r.text, r.src); });
     (lot.mayContain || []).forEach(function (k) {
@@ -597,23 +603,90 @@
     { key: 'egg', label: '달걀', words: ['달걀', '계란'], fridge: 7, freezer: null, srcs: ['mfdsShelf', 'gumiShelf'], note: '식약처 3~5주, 구미시 7일(최장 2주) → 짧은 쪽 7일 / 냉동 보관 비권장' }
   ];
 
-  function estimateShelf(lot) {
-    if (!lot || lot.processed) return null;
+  function estimateShelf(lot, opts) {
+    var o = opts || {};
+    if (!lot) return null;
     if (lot.thawDate || lot.openedDate || lot.cookedDate) return null;
     var loc = lot.location;
-    if (loc !== 'fridge' && loc !== 'freezer') return null;
-    var name = String(lot.name || '');
-    if (containsAny(name, PROCESSED_WORDS)) return null;
+    if (loc !== 'fridge' && loc !== 'freezer' && loc !== 'room') return null;
     var recv = lot.purchaseDate;
     if (!parseYmd(recv)) return null;
-    for (var i = 0; i < SHELF.length; i++) {
-      if (containsAny(name, SHELF[i].words)) {
-        var d = loc === 'fridge' ? SHELF[i].fridge : SHELF[i].freezer;
-        if (!d) return null;
-        return { date: addDays(recv, d), days: d, cat: SHELF[i], loc: loc, received: recv };
+    var name = String(lot.name || '');
+    // 1) 공식·지자체 자료에 보관일수가 있는 날식품
+    if (!lot.processed && (loc === 'fridge' || loc === 'freezer') && !containsAny(name, PROCESSED_WORDS)) {
+      for (var i = 0; i < SHELF.length; i++) {
+        if (containsAny(name, SHELF[i].words)) {
+          var d = loc === 'fridge' ? SHELF[i].fridge : SHELF[i].freezer;
+          if (!d) return null;
+          return { date: addDays(recv, d), days: d, cat: SHELF[i], loc: loc, received: recv };
+        }
       }
     }
+    // 2) 채소·과일: 보호자가 정한 기본 보관일
+    if (!lot.processed && o.produceDays > 0 && loc !== 'freezer' && isProduce(name)) {
+      return { date: addDays(recv, o.produceDays), days: o.produceDays, loc: loc, received: recv, guardian: true,
+        cat: { label: '채소·과일 기본값', srcs: [], note: '보호자가 정한 기본 보관일 ' + o.produceDays + '일(공식 수치 아님)' } };
+    }
+    // 3) 같은 상품의 이전 입력 기록
+    if (o.learn !== false && loc !== 'freezer') {
+      var l = learnedShelf(lot, o.history);
+      if (l) { l.loc = loc; l.received = recv; return l; }
+    }
     return null;
+  }
+
+  // ---------- 날짜 빠른 입력: 1205, 12/5, 26.12.05, 20261205 ----------
+  function parseLooseDate(text, todayStr) {
+    var raw = String(text == null ? '' : text).trim();
+    if (!raw) return null;
+    var t = parseYmd(todayStr) || new Date();
+    var y = t.getFullYear(), m, d, nums, digits = raw.replace(/\D/g, '');
+    var parts = raw.split(/[.\-\/\s년월일]+/).filter(Boolean);
+    if (parts.length >= 3) { nums = parts.map(Number); y = nums[0] < 100 ? 2000 + nums[0] : nums[0]; m = nums[1]; d = nums[2]; }
+    else if (parts.length === 2) { nums = parts.map(Number); m = nums[0]; d = nums[1]; }
+    else if (digits.length === 8) { y = +digits.slice(0, 4); m = +digits.slice(4, 6); d = +digits.slice(6, 8); }
+    else if (digits.length === 6) { y = 2000 + +digits.slice(0, 2); m = +digits.slice(2, 4); d = +digits.slice(4, 6); }
+    else if (digits.length === 4) { m = +digits.slice(0, 2); d = +digits.slice(2, 4); }
+    else if (digits.length === 3) { m = +digits.slice(0, 1); d = +digits.slice(1, 3); }
+    else return null;
+    if (!(m >= 1 && m <= 12 && d >= 1 && d <= 31)) return null;
+    var dt = new Date(y, m - 1, d);
+    if (dt.getMonth() !== m - 1 || dt.getDate() !== d) return null;
+    // 연도를 생략한 경우: 60일 넘게 지난 날짜면 내년으로 본다
+    var yearGiven = parts.length >= 3 || digits.length === 8 || digits.length === 6;
+    if (!yearGiven && (t - dt) / 86400000 > 60) dt = new Date(y + 1, m - 1, d);
+    return ymd(dt);
+  }
+
+  // 채소·과일(공식 가정용 보관일수 없음 → 보호자 기본값 사용)
+  var PRODUCE = ['애호박', '호박', '단호박', '당근', '양파', '감자', '고구마', '브로콜리', '시금치', '양배추', '오이', '파프리카', '버섯', '대파', '마늘', '콩나물', '상추', '깻잎', '배추', '가지', '토마토', '부추', '청경채', '아욱', '쑥갓', '비타민', '콜리플라워', '피망', '고추', '생강', '바나나', '사과', '귤', '딸기', '포도', '수박', '참외', '키위', '블루베리', '오렌지', '복숭아', '망고', '단감', '아보카도', '레몬'];
+  var PRODUCE_ONE = ['무', '배', '감', '파'];
+  function isProduce(name) {
+    var n = String(name || '').replace(/\s+/g, '');
+    if (!n) return false;
+    if (PRODUCE_ONE.indexOf(n) >= 0) return true;
+    for (var i = 0; i < PRODUCE.length; i++) if (n.indexOf(PRODUCE[i]) >= 0) return true;
+    return false;
+  }
+
+  // ---------- 내 기록 기반 추정 ----------
+  function shelfKey(name) { return normalizeName(name); }
+  function recordShelf(history, lot) {
+    var h = history || {};
+    if (!lot || !lot.expiry || !parseYmd(lot.expiry) || !parseYmd(lot.purchaseDate)) return h;
+    var days = daysBetween(lot.purchaseDate, lot.expiry);
+    if (days == null || days < 0 || days > 400) return h;
+    var key = shelfKey(lot.name); if (!key) return h;
+    var arr = (h[key] || []).concat(days).slice(-5);
+    var out = {}; Object.keys(h).forEach(function (k) { out[k] = h[k]; }); out[key] = arr;
+    return out;
+  }
+  function learnedShelf(lot, history) {
+    var arr = history && history[shelfKey(lot.name)];
+    if (!arr || arr.length < 3) return null;
+    var days = Math.min.apply(null, arr);
+    return { date: addDays(lot.purchaseDate, days), days: days, learned: true, n: arr.length,
+      cat: { label: '내 기록 기반', srcs: [], note: '같은 상품 ' + arr.length + '번 입력 기록 중 받은 날부터 소비기한까지 가장 짧았던 ' + days + '일' } };
   }
 
   function detectStore(text) {
@@ -629,7 +702,7 @@
     KIND_LABEL: KIND_LABEL, SEASONING: SEASONING, CHOKE: CHOKE, FRESH_SINGLE: FRESH_SINGLE,
     ymd: ymd, parseYmd: parseYmd, daysBetween: daysBetween, addDays: addDays, ageMonths: ageMonths,
     normalizeName: normalizeName, detectAllergens: detectAllergens, checkText: checkText, scanRecipeText: scanRecipeText,
-    evaluateLot: evaluateLot, estimateShelf: estimateShelf, detectStore: detectStore, SHELF: SHELF, evaluateRecipe: evaluateRecipe, effectiveExpiry: effectiveExpiry, foodTried: foodTried,
+    evaluateLot: evaluateLot, estimateShelf: estimateShelf, parseLooseDate: parseLooseDate, isProduce: isProduce, recordShelf: recordShelf, learnedShelf: learnedShelf, detectStore: detectStore, SHELF: SHELF, evaluateRecipe: evaluateRecipe, effectiveExpiry: effectiveExpiry, foodTried: foodTried,
     scrubPII: scrubPII, parseOrderText: parseOrderText, guessProcessed: guessProcessed,
     GUIDE: GUIDE, GUIDE_TOPICS: GUIDE_TOPICS, guideFor: guideFor, sizeHintFor: sizeHintFor, TEXTURE_WORDS: TEXTURE_WORDS,
     buildRecipePrompt: buildRecipePrompt, extractJson: extractJson, parseAiAnswer: parseAiAnswer, restrictionLabel: restrictionLabel
