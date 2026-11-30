@@ -656,34 +656,59 @@
   }
 
   // ---------------- 식단 달력 ----------------
-  var calMonth = today().slice(0, 7);
+  var calMonth = today().slice(0, 7), calWeek = today();
   function pad2(n) { return (n < 10 ? '0' : '') + n; }
+  function setCalView(v) { mutate(function (st) { st.settings.calView = v; }); }
+  function markClass(p) { return p ? (p.status === 'cooked' ? 'done' : 'plan') : ''; }
   function calendarView() {
-    var y = +calMonth.slice(0, 4), m = +calMonth.slice(5, 7), first = new Date(y, m - 1, 1).getDay(), dim = new Date(y, m, 0).getDate();
-    var box = h('div', { class: 'card' }), t = today();
-    function shift(n) { var d = new Date(y, m - 1 + n, 1); calMonth = d.getFullYear() + '-' + pad2(d.getMonth() + 1); render(); }
-    box.appendChild(h('div', { class: 'row between' }, btn('‹', 'small', function () { shift(-1); }, { 'aria-label': '이전 달' }), h('strong', null, y + '년 ' + m + '월'),
-      h('span', { class: 'row' }, btn('오늘', 'small', function () { calMonth = t.slice(0, 7); render(); }), btn('›', 'small', function () { shift(1); }, { 'aria-label': '다음 달' }))));
-    var grid = h('div', { class: 'cal', role: 'grid', 'aria-label': y + '년 ' + m + '월 식단 달력' });
-    '일월화수목금토'.split('').forEach(function (w) { grid.appendChild(h('div', { class: 'cal-w', role: 'columnheader' }, w)); });
-    for (var k = 0; k < first; k++) grid.appendChild(h('div', { class: 'cal-e' }));
+    var week = S.settings.calView === 'week', t = today(), box = h('div', { class: 'card' });
+    var seg = h('div', { class: 'seg', role: 'group', 'aria-label': '보기 방식' }, [['month', '월간'], ['week', '주간']].map(function (o) {
+      return h('button', { type: 'button', 'aria-pressed': String((o[0] === 'week') === week), onclick: function () { setCalView(o[0]); } }, o[1]);
+    }));
+    box.appendChild(h('div', { class: 'row between' }, seg, btn('오늘', 'small', function () { calMonth = t.slice(0, 7); calWeek = t; render(); })));
     var planned = 0, cooked = 0;
-    for (var d = 1; d <= dim; d++) {
-      (function (day) {
-        var date = y + '-' + pad2(m) + '-' + pad2(day), pl = S.plan[date] || {}, label = [];
-        var marks = SLOTS.map(function (sl) {
-          var p = pl[sl];
-          if (p) { planned++; if (p.status === 'cooked') cooked++; }
-          label.push(sl + ' ' + (p ? (p.status === 'cooked' ? '완료' : '승인') : '없음'));
-          return h('i', { class: 'cal-m ' + (p ? (p.status === 'cooked' ? 'done' : 'plan') : '') }, sl[0]);
-        });
-        grid.appendChild(h('button', { type: 'button', class: 'cal-d' + (date === t ? ' today' : ''), role: 'gridcell', 'aria-label': m + '월 ' + day + '일, ' + label.join(', '), onclick: function () { dayDetail(date); } },
-          h('span', { class: 'cal-n' }, String(day)), h('span', { class: 'cal-ms' }, marks)));
-      })(d);
+    function count(date) { var pl = S.plan[date] || {}; SLOTS.forEach(function (sl) { if (pl[sl]) { planned++; if (pl[sl].status === 'cooked') cooked++; } }); }
+    if (!week) {
+      var y = +calMonth.slice(0, 4), m = +calMonth.slice(5, 7), first = new Date(y, m - 1, 1).getDay(), dim = new Date(y, m, 0).getDate();
+      var shift = function (n) { var d = new Date(y, m - 1 + n, 1); calMonth = d.getFullYear() + '-' + pad2(d.getMonth() + 1); render(); };
+      box.appendChild(h('div', { class: 'row between', style: 'margin-top:10px' }, btn('‹', 'small', function () { shift(-1); }, { 'aria-label': '이전 달' }), h('strong', null, y + '년 ' + m + '월'), btn('›', 'small', function () { shift(1); }, { 'aria-label': '다음 달' })));
+      var grid = h('div', { class: 'cal', role: 'grid', 'aria-label': y + '년 ' + m + '월 식단 달력' });
+      '일월화수목금토'.split('').forEach(function (w) { grid.appendChild(h('div', { class: 'cal-w', role: 'columnheader' }, w)); });
+      for (var k = 0; k < first; k++) grid.appendChild(h('div', { class: 'cal-e' }));
+      for (var d = 1; d <= dim; d++) {
+        (function (day) {
+          var date = y + '-' + pad2(m) + '-' + pad2(day), pl = S.plan[date] || {}, label = [];
+          count(date);
+          var marks = SLOTS.map(function (sl) { var p = pl[sl]; label.push(sl + ' ' + (p ? (p.status === 'cooked' ? '완료' : '승인') : '없음')); return h('i', { class: 'cal-m ' + markClass(p) }, sl[0]); });
+          grid.appendChild(h('button', { type: 'button', class: 'cal-d' + (date === t ? ' today' : ''), role: 'gridcell', 'aria-label': m + '월 ' + day + '일, ' + label.join(', '), onclick: function () { dayDetail(date); } },
+            h('span', { class: 'cal-n' }, String(day)), h('span', { class: 'cal-ms' }, marks)));
+        })(d);
+      }
+      box.appendChild(grid);
+      box.appendChild(h('div', { class: 'small muted', style: 'margin-top:10px' }, '표시: ', h('i', { class: 'cal-m plan' }, '승인'), ' ', h('i', { class: 'cal-m done' }, '완료'), ' ', h('i', { class: 'cal-m' }, '없음')));
+      box.appendChild(h('div', { class: 'small', style: 'margin-top:6px' }, m + '월 식단 ' + planned + '끼 중 완료 ' + cooked + '끼'));
+    } else {
+      var start = R.addDays(calWeek, -R.parseYmd(calWeek).getDay()), end = R.addDays(start, 6);
+      var sh = function (n) { calWeek = R.addDays(calWeek, n * 7); render(); };
+      var sd = R.parseYmd(start), ed = R.parseYmd(end);
+      box.appendChild(h('div', { class: 'row between', style: 'margin-top:10px' }, btn('‹', 'small', function () { sh(-1); }, { 'aria-label': '이전 주' }),
+        h('strong', null, (sd.getMonth() + 1) + '월 ' + sd.getDate() + '일 ~ ' + (ed.getMonth() + 1) + '월 ' + ed.getDate() + '일'), btn('›', 'small', function () { sh(1); }, { 'aria-label': '다음 주' })));
+      var list = h('div', { class: 'stack', style: 'margin-top:10px' });
+      for (var n = 0; n < 7; n++) {
+        (function (date) {
+          count(date);
+          var pl = S.plan[date] || {};
+          list.appendChild(h('button', { type: 'button', class: 'wk-d' + (date === t ? ' today' : ''), onclick: function () { dayDetail(date); } },
+            h('span', { class: 'wk-h' }, fmtDate(date) + (date === t ? ' · 오늘' : '')),
+            SLOTS.map(function (sl) {
+              var p = pl[sl];
+              return h('span', { class: 'wk-s' }, h('i', { class: 'cal-m ' + markClass(p) }, sl[0]), h('span', { class: 'ellipsis ' + (p ? '' : 'muted') }, p ? p.name : '비어 있음'));
+            })));
+        })(R.addDays(start, n));
+      }
+      box.appendChild(list);
+      box.appendChild(h('div', { class: 'small', style: 'margin-top:10px' }, '이번 주 식단 ' + planned + '끼 중 완료 ' + cooked + '끼'));
     }
-    box.appendChild(grid);
-    box.appendChild(h('div', { class: 'small muted', style: 'margin-top:10px' }, '아침·점심·저녁 표시: ', h('i', { class: 'cal-m plan' }, '승인'), ' ', h('i', { class: 'cal-m done' }, '완료'), ' ', h('i', { class: 'cal-m' }, '없음')));
-    box.appendChild(h('div', { class: 'small', style: 'margin-top:6px' }, m + '월 식단 ' + planned + '끼 중 완료 ' + cooked + '끼'));
     return box;
   }
   function slotLine(p) {

@@ -208,3 +208,13 @@ details[open] > summary::before { content: '▾'; }
 .cal-m.plan { background: var(--warn-soft); color: var(--warn); font-weight: 700; }
 .cal-m.done { background: var(--ok-soft); color: var(--ok); font-weight: 700; }
 .small > .cal-m { padding: 3px 6px; }
+
+/* iOS식 분할 컨트롤 + 주간 목록 */
+.seg { display: inline-flex; background: var(--surface-2); border-radius: 9px; padding: 2px; }
+.seg button { min-height: 32px; padding: 4px 16px; border: 0; border-radius: 7px; background: transparent; font-size: 0.875rem; color: var(--muted); }
+.seg button[aria-pressed="true"] { background: var(--surface); color: var(--text); font-weight: 700; box-shadow: 0 1px 2px rgba(0,0,0,0.15); }
+.wk-d { display: flex; flex-direction: column; gap: 4px; text-align: left; width: 100%; padding: 10px 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); }
+.wk-d.today { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+.wk-h { font-weight: 700; font-size: 0.9rem; }
+.wk-s { display: flex; align-items: center; gap: 8px; font-size: 0.875rem; min-width: 0; }
+.wk-s .cal-m { flex: none; min-width: 20px; padding: 3px 0; }
