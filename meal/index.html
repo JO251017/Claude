@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="theme-color" content="#faf7f2" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-title" content="아기 식단" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <title>아기 식단·재고</title>
+  <link rel="manifest" href="manifest.webmanifest" />
+  <link rel="icon" href="icons/icon.svg" type="image/svg+xml" />
+  <link rel="apple-touch-icon" href="icons/icon-180.png" />
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <div id="desktop-notice" role="note">
+    <h1>모바일 전용 앱입니다</h1>
+    <p>휴대폰 브라우저에서 이 주소를 열고, 공유 메뉴의 <strong>홈 화면에 추가</strong>를 눌러 설치하세요.</p>
+  </div>
+
+  <div id="app" aria-live="polite">
+    <main id="screen" tabindex="-1"></main>
+    <nav id="tabbar" aria-label="주요 메뉴"></nav>
+  </div>
+
+  <div id="layer"></div>
+  <div id="toast" role="status" aria-live="polite"></div>
+
+  <script src="rules.js"></script>
+  <script src="recipes.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

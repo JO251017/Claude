@@ -1,0 +1,145 @@
+// node meal/rules.test.js — 규칙 엔진 점검 (프레임워크 없음)
+const assert = require('assert');
+const R = require('./rules.js');
+const RECIPES = require('./recipes.js');
+
+const today = '2026-11-30';
+const base = { today, ageMonths: 13, restrictions: [], tried: [] };
+let n = 0;
+function t(name, fn) { fn(); n++; console.log('ok -', name); }
+function lot(o) { return Object.assign({ id: 'L' + Math.random(), name: '두부', qty: 1, unit: '모', location: 'fridge', expiry: '2026-12-10', processed: false, labelChecked: false, verified: true, status: 'active' }, o); }
+
+t('정상 재고는 ok', () => assert.strictEqual(R.evaluateLot(lot({ name: '당근' }), base).state, 'ok'));
+t('기한 경과는 exclude', () => assert.strictEqual(R.evaluateLot(lot({ expiry: '2026-11-29' }), base).state, 'exclude'));
+t('기한 당일은 사용 가능·임박', () => { const e = R.evaluateLot(lot({ expiry: today }), base); assert.strictEqual(e.state, 'ok'); assert(e.soon); });
+t('기한 없음은 hold', () => assert.strictEqual(R.evaluateLot(lot({ expiry: '' }), base).state, 'hold'));
+t('가공식품 라벨 미확인은 hold', () => assert.strictEqual(R.evaluateLot(lot({ processed: true }), base).state, 'hold'));
+t('가공식품 라벨 확인하면 ok', () => assert.strictEqual(R.evaluateLot(lot({ processed: true, labelChecked: true }), base).state, 'ok'));
+t('개봉 후 사용기한 미입력은 hold', () => assert.strictEqual(R.evaluateLot(lot({ openedDate: today }), base).state, 'hold'));
+t('개봉 후 사용기한 입력하면 ok', () => assert.strictEqual(R.evaluateLot(lot({ openedDate: today, useBy: '2026-12-03' }), base).state, 'ok'));
+t('사용기한이 표시기한보다 빠르면 그쪽 적용', () => assert.strictEqual(R.evaluateLot(lot({ useBy: '2026-11-29' }), base).state, 'exclude'));
+t('위치 미확인은 hold', () => assert.strictEqual(R.evaluateLot(lot({ location: '' }), base).state, 'hold'));
+t('해동 이력 + 냉동은 hold', () => assert.strictEqual(R.evaluateLot(lot({ thawDate: today, location: 'freezer' }), base).state, 'hold'));
+t('조리 음식은 기한 입력 전 hold', () => assert.strictEqual(R.evaluateLot(lot({ cookedDate: today, expiry: '' }), base).state, 'hold'));
+t('입력 미확인(OCR)은 hold', () => assert.strictEqual(R.evaluateLot(lot({ verified: false }), base).state, 'hold'));
+t('사용 완료는 gone', () => assert.strictEqual(R.evaluateLot(lot({ status: 'used' }), base).state, 'gone'));
+t('12개월 미만 꿀 제외', () => assert.strictEqual(R.evaluateLot(lot({ name: '아카시아 꿀' }), Object.assign({}, base, { ageMonths: 11 })).state, 'exclude'));
+t('13개월 꿀은 이 규칙으로 제외하지 않음', () => assert.notStrictEqual(R.evaluateLot(lot({ name: '아카시아 꿀' }), base).state, 'exclude'));
+t('우유 알레르기: 카제인 포함 상품 제외', () => {
+  const ctx = Object.assign({}, base, { restrictions: [{ type: 'allergen', key: 'milk', kind: 'diagnosed' }] });
+  assert.strictEqual(R.evaluateLot(lot({ name: '카제인 단백 쿠키' }), ctx).state, 'exclude');
+});
+t('라벨에서 확인한 유발물질 태그도 제외 근거', () => {
+  const ctx = Object.assign({}, base, { restrictions: [{ type: 'allergen', key: 'peanut', kind: 'suspected' }] });
+  assert.strictEqual(R.evaluateLot(lot({ name: '과자', allergens: ['peanut'], processed: true, labelChecked: true }), ctx).state, 'exclude');
+});
+t('비선호는 제외하지 않음', () => {
+  const ctx = Object.assign({}, base, { restrictions: [{ type: 'text', text: '두부', kind: 'dislike' }] });
+  assert.strictEqual(R.evaluateLot(lot(), ctx).state, 'ok');
+});
+t('사용자 지정 금기 텍스트', () => {
+  const ctx = Object.assign({}, base, { restrictions: [{ type: 'text', text: '돼지', kind: 'taboo' }] });
+  assert.strictEqual(R.evaluateLot(lot({ name: '돼지고기 안심' }), ctx).state, 'exclude');
+});
+t('알레르기 별칭 감지', () => {
+  assert(R.detectAllergens('난백 가루').includes('egg'));
+  assert(R.detectAllergens('유청 단백').includes('milk'));
+  assert(R.detectAllergens('달걀, 우유, 새우 함유').length >= 3);
+  assert(R.detectAllergens('게 함유').includes('crab'));
+  assert(!R.detectAllergens('무게 300g').includes('crab'));
+});
+
+function evalAll(lots, ctx) { const m = {}; lots.forEach(l => { m[l.id] = R.evaluateLot(l, ctx); }); return m; }
+const tried = ['쌀', '두부', '애호박', '당근', '브로콜리'].map(name => ({ name, status: 'ok' }));
+t('재료 충족 시 레시피 ok', () => {
+  const ctx = Object.assign({}, base, { tried });
+  const lots = [lot({ name: '쌀' }), lot({ name: '두부' }), lot({ name: '애호박' }), lot({ name: '당근' })];
+  const r = R.evaluateRecipe(RECIPES[0], lots, evalAll(lots, ctx), ctx);
+  assert.strictEqual(r.state, 'ok', JSON.stringify(r.reasons));
+});
+t('재료 부족은 missing', () => {
+  const ctx = Object.assign({}, base, { tried });
+  const lots = [lot({ name: '쌀' })];
+  assert.strictEqual(R.evaluateRecipe(RECIPES[0], lots, evalAll(lots, ctx), ctx).state, 'missing');
+});
+t('재고가 확인 대기면 레시피도 hold', () => {
+  const ctx = Object.assign({}, base, { tried });
+  const lots = [lot({ name: '쌀' }), lot({ name: '두부', expiry: '' }), lot({ name: '애호박' }), lot({ name: '당근' })];
+  assert.strictEqual(R.evaluateRecipe(RECIPES[0], lots, evalAll(lots, ctx), ctx).state, 'hold');
+});
+t('제한 식품이 든 레시피는 재고 유무와 무관하게 exclude', () => {
+  const ctx = Object.assign({}, base, { tried, restrictions: [{ type: 'allergen', key: 'soy', kind: 'diagnosed' }] });
+  const lots = [lot({ name: '쌀' }), lot({ name: '두부' }), lot({ name: '애호박' }), lot({ name: '당근' })];
+  assert.strictEqual(R.evaluateRecipe(RECIPES[0], lots, evalAll(lots, ctx), ctx).state, 'exclude');
+});
+t('새 식품 2가지 이상이면 hold', () => {
+  const ctx = Object.assign({}, base, { tried: [{ name: '쌀', status: 'ok' }] });
+  const lots = [lot({ name: '쌀' }), lot({ name: '두부' }), lot({ name: '애호박' }), lot({ name: '당근' })];
+  const r = R.evaluateRecipe(RECIPES[0], lots, evalAll(lots, ctx), ctx);
+  assert.strictEqual(r.state, 'hold');
+  assert(r.reasons.some(x => x.code === 'new-multi'));
+});
+t('관찰 기간 중 다른 새 식품은 hold', () => {
+  const tr = ['쌀', '두부', '애호박'].map(name => ({ name, status: 'ok' })).concat([{ name: '달걀', status: 'observing', observeUntil: '2026-12-02' }]);
+  const ctx = Object.assign({}, base, { tried: tr });
+  const lots = [lot({ name: '쌀' }), lot({ name: '두부' }), lot({ name: '애호박' }), lot({ name: '당근' })];
+  assert(R.evaluateRecipe(RECIPES[0], lots, evalAll(lots, ctx), ctx).reasons.some(x => x.code === 'new-observing'));
+});
+t('조미 단어는 hold', () => {
+  assert(R.scanRecipeText('간장을 넣고 볶는다', base).some(x => x.code === 'seasoning'));
+  assert(R.scanRecipeText('통땅콩을 올린다', base).some(x => x.code === 'choke'));
+});
+t('기본 레시피에는 조미·질식 단어가 없다', () => {
+  RECIPES.forEach(r => {
+    const txt = [r.name].concat(r.steps).join(' ');
+    assert.deepStrictEqual(R.scanRecipeText(txt, base).filter(x => x.code === 'seasoning' || x.code === 'choke'), [], r.name);
+  });
+});
+
+t('주문 텍스트: 수량·규격·취소·대체 파싱', () => {
+  const txt = [
+    '주문번호 1234567', '받는분 홍길동', '서울시 강남구 테헤란로 123',
+    '[풀무원] 국산 두부 300g 2개 3,980원',
+    '아기 애호박 1개 1,500원',
+    '오트밀 500g x3 취소',
+    '대체상품 당근 500g 1봉 2,000원', '결제금액 9,000원'
+  ].join('\n');
+  const rows = R.parseOrderText(txt, {});
+  assert.strictEqual(rows.length, 4, JSON.stringify(rows));
+  assert.strictEqual(rows[0].qty, 2); assert.strictEqual(rows[0].size, '300g'); assert.strictEqual(rows[0].brand, '풀무원');
+  assert.strictEqual(rows[2].status, 'cancelled'); assert.strictEqual(rows[2].qty, 3);
+  assert.strictEqual(rows[3].status, 'substituted');
+});
+t('주문 텍스트: 개인정보 줄은 제거', () => {
+  const out = R.scrubPII('두부 300g\n연락처 010-1234-5678\n배송지: 서울시 강남구 테헤란로 123\n카드 1234-5678-9012-3456');
+  assert.strictEqual(out.trim(), '두부 300g');
+});
+t('별칭 자동 매칭', () => {
+  const aliases = {}; aliases[R.normalizeName('국산 두부')] = { name: '두부', processed: false, location: 'fridge' };
+  const rows = R.parseOrderText('[풀무원] 국산 두부 300g 2개', aliases);
+  assert.strictEqual(rows[0].name, '두부'); assert.strictEqual(rows[0].confidence, 'high');
+});
+
+t('AI 답변 파싱: 코드·형식 검사', () => {
+  const map = { I1: { id: 'a', name: '두부' }, I2: { id: 'b', name: '쌀' } };
+  const ans = '설명입니다\n```json\n{"menus":[{"name":"두부죽","minutes":15,"ingredients":[{"id":"I1","amount":"1/4모"},{"id":"I2","amount":"1컵"}],"steps":["끓인다"]},{"name":"가짜","ingredients":[{"id":"I9"}],"steps":["x"]}]}\n```';
+  const r = R.parseAiAnswer(ans, map);
+  assert(r.ok); assert.strictEqual(r.menus.length, 1); assert.strictEqual(r.rejected.length, 1);
+  assert.strictEqual(R.parseAiAnswer('아무 말', map).ok, false);
+});
+t('프롬프트에 아이 이름·알레르기 이력이 들어가지 않는다', () => {
+  const p = R.buildRecipePrompt({ ageMonths: 13, textureLabel: '잘게 다진', allowed: [{ code: 'I1', name: '두부', qty: 1, unit: '모', location: '냉장', days: 1 }], triedNames: ['쌀'], recent: [], count: 5, maxMinutes: 30 });
+  assert(p.includes('I1 | 두부')); assert(!/알레르기 진단|진단/.test(p.replace('의학적 조언이나 안전 보증 문구', '')));
+});
+console.log('\n' + n + '개 통과');
+t2();
+function t2() {
+  const ctx = Object.assign({}, base, { restrictions: [{ type: 'allergen', key: 'peanut', kind: 'diagnosed' }] });
+  assert.strictEqual(R.evaluateLot(lot({ name: '쌀과자', processed: true, labelChecked: true, mayContain: ['peanut'] }), ctx).state, 'hold');
+  console.log('ok - 혼입 가능 문구는 hold');
+}
+(function () {
+  const rows = R.parseOrderText('쌀 1kg 1봉 5,000원\n무 1개 1,200원\n배\n감사합니다', {});
+  assert.deepStrictEqual(rows.map(r => r.name), ['쌀', '무']);
+  console.log('ok - 한 글자 식품명(쌀·무)은 가격·수량이 있으면 인식');
+})();

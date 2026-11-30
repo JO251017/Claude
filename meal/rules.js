@@ -1,0 +1,491 @@
+/*
+ * 안전 판정 규칙 엔진 (AI 미사용, 검토 가능한 명시적 규칙)
+ * - 알레르기·금기, 소비기한, 라벨 확인, 새 식품 도입, 질식 주의 단어를 판정한다.
+ * - 불확실하거나 확인되지 않은 항목은 "안전"으로 보지 않고 hold(확인 대기)로 둔다.
+ * - 브라우저와 Node 양쪽에서 쓸 수 있다.
+ */
+(function (root) {
+  'use strict';
+
+  var RULESET = { version: '2026-11-30.1', checkedOn: '2026-11-30' };
+
+  // 출처 (기관·자료명·링크·기준일). verify=true는 2차 자료로만 확인해 원문 대조가 필요한 항목.
+  var SRC = {
+    kdcaWeaning: {
+      org: '질병관리청 국가건강정보포털', title: '이유기보충식(이유식)',
+      url: 'https://health.kdca.go.kr/healthinfo/biz/health/gnrlzHealthInfo/gnrlzHealthInfo/gnrlzHealthInfoView.do?cntnts_sn=5470',
+      date: '업데이트 2026-05-12'
+    },
+    kdcaInfant: {
+      org: '질병관리청 국가건강정보포털', title: '식이영양(영유아)',
+      url: 'https://health.kdca.go.kr/healthinfo/biz/health/gnrlzHealthInfo/gnrlzHealthInfo/gnrlzHealthInfoView.do?cntnts_sn=5212',
+      date: '업데이트 2026-07-07'
+    },
+    kdcaAnaphylaxis: {
+      org: '질병관리청 국가건강정보포털', title: '아나필락시스',
+      url: 'https://health.kdca.go.kr/healthinfo/biz/health/gnrlzHealthInfo/gnrlzHealthInfo/gnrlzHealthInfoView.do?cntnts_sn=6684',
+      date: '업데이트 2026-05-06'
+    },
+    mfdsLabel: {
+      org: '식품의약품안전처(법제처)', title: '식품 등의 표시·광고에 관한 법률 시행규칙 별표 2',
+      url: 'https://www.law.go.kr/flDownload.do?bylClsCd=110201&flSeq=156389291',
+      date: '개정 2024-12-30'
+    },
+    mfdsExpiry: {
+      org: '식품의약품안전처 식품안전나라', title: '소비기한 표시제',
+      url: 'https://www.foodsafetykorea.go.kr/portal/board/boardDetail.do?bbs_no=bbs001&menu_grp=MENU_NEW01&menu_no=3120&ntctxt_no=1093173',
+      date: '2023-02-01'
+    },
+    mfdsStorage: {
+      org: '식품의약품안전처 식품안전나라', title: '소비기한 도입에 따른 올바른 식품 보관방법(소비자편)',
+      url: 'https://www.foodsafetykorea.go.kr/portal/board/boardDetail.do?bbs_no=bbs109&menu_grp=MENU_NEW05&menu_no=2873&ntctxt_no=1098866',
+      date: '2024-03-25'
+    },
+    mfdsHeat: {
+      org: '식품의약품안전처', title: '지속되는 폭염, 식중독 예방수칙 준수 당부(보도자료)',
+      url: 'https://www.isafe.go.kr/DATA/bbs/86/20250804092747634.pdf',
+      date: '2025-08-01'
+    },
+    mfdsHoney: {
+      org: '식품의약품안전처', title: '1세 미만 영아에게 벌꿀을 먹이지 마세요(영아 보툴리누스증)',
+      url: 'https://mfds.go.kr/brd/m_227/view.do?seq=27318',
+      date: '2017-05-15', verify: true
+    },
+    choke: {
+      org: '질병관리청(이유기보충식) · 식약처(2008 질식사고 예방)', title: '질식 위험 고형식',
+      url: 'https://chewstep.com/guide/first-year.html',
+      date: '2차 자료 2026-10-08', verify: true
+    }
+  };
+
+  // 규칙 목록(화면 표시용). type: 공식 권고 / 제품 표시 / 제도 / 개별 판단 / 앱 보수 규칙
+  var RULES = [
+    { id: 'new-food', type: '공식 권고', src: 'kdcaWeaning',
+      text: '새 음식은 한 번에 한 가지씩 주고, 시작한 뒤 약 3~7일간 알레르기 반응 등을 관찰한다.',
+      app: '관찰 기간(기본 3일) 중에는 다른 새 식품이 든 메뉴를 추천하지 않고, 새 식품이 2가지 이상 든 메뉴도 보류한다.' },
+    { id: 'no-delay', type: '공식 권고', src: 'kdcaInfant',
+      text: '특별한 이유 없이 알레르기 유발 가능 식품을 무조건 늦게 먹일 필요는 없다. 이미 반응이 있었거나 심한 아토피·가족력이 있으면 도입 전 의료진과 상담한다.',
+      app: '앱이 식품 도입 시기를 임의로 늦추지 않는다. 보호자가 "상담 필요"로 표시한 식품은 추천에서 제외한다.' },
+    { id: 'suspect', type: '공식 권고', src: 'kdcaInfant',
+      text: '알레르기가 의심되면 해당 음식을 일단 먹이지 말고, 먹은 음식과 증상 시점을 기록해 의료진과 상담한다. 보호자가 임의로 여러 음식을 제한하면 영양이 부족해질 수 있다.',
+      app: '반응을 기록하면 그 식품을 추천에서 제외한다. 앱은 진단하지 않고 재섭취를 권하지 않는다.' },
+    { id: 'emergency', type: '공식 권고', src: 'kdcaAnaphylaxis',
+      text: '호흡곤란·축 처짐·의식 저하 등은 응급이다. 원인 제거 → 눕히고 의식·호흡 확인 → 119 신고 → 자가주사용 에피네프린이 있으면 허벅지 바깥쪽 근육주사 → 다리 올리기 → 응급실 이송. 후기 반응이 6~12시간 내 올 수 있다.',
+      app: '반응 기록 화면과 응급 안내 버튼에 같은 내용을 고정 문구로 표시한다.' },
+    { id: 'label-allergen', type: '제품 표시', src: 'mfdsLabel',
+      text: '가공식품은 알레르기 유발물질 19종(알류, 우유, 메밀, 땅콩, 대두, 밀, 고등어, 게, 새우, 돼지고기, 복숭아, 토마토, 아황산류, 호두, 닭고기, 쇠고기, 오징어, 조개류, 잣)을 원재료 표시란 근처에 표시해야 하고, 같은 제조시설 사용 시 혼입 가능 문구도 표시한다.',
+      app: '가공식품은 보호자가 라벨을 확인하기 전에는 추천하지 않는다(확인 대기).' },
+    { id: 'label-names', type: '공식 권고', src: 'kdcaInfant',
+      text: '라벨의 작은 글씨까지 읽고, 다른 이름(우유=카제인·유청, 달걀=난백·난황·알부민)과 "같은 제조시설" 문구도 확인한다.',
+      app: '라벨 확인 화면에서 원재료 문구를 붙여넣으면 별칭 사전으로 유발 성분을 찾아 표시한다. 사전은 보조 수단이며 최종 확인은 보호자가 한다.' },
+    { id: 'expiry', type: '제도', src: 'mfdsExpiry',
+      text: '소비기한은 표시된 보관방법을 지켰을 때 섭취해도 안전에 이상이 없는 기한이다. 기준 온도는 냉장 0~10℃, 냉동 -18℃ 이하, 실온 1~35℃이며 기한이 지난 제품은 섭취하지 않는다.',
+      app: '포장 표시 기한이 지난 재고는 제외하고 경고한다. 기한 표시가 없으면 확인 대기로 둔다.' },
+    { id: 'storage', type: '공식 권고', src: 'mfdsStorage',
+      text: '냉장 보관은 4℃ 이하, 냉동은 -18℃ 이하로 설정하고 냉장고는 용량의 70% 이하로 채운다. (출처 간 차이: 식약처 보도자료는 냉장 5℃ 이하로 안내)',
+      app: '두 기준이 다르므로 보수적으로 4℃ 이하를 안내한다. 실제 냉장고 온도를 알 수 없으므로 "안전하다"는 표현은 쓰지 않는다.' },
+    { id: 'leftover', type: '공식 권고', src: 'mfdsHeat',
+      text: '음식은 한 번에 먹을 만큼 준비하고, 남은 음식은 냉장 보관이 가능한 경우가 아니면 폐기한다. 다시 먹을 때는 충분히 재가열한다. 육류는 중심온도 75℃에서 1분 이상, 어패류는 85℃에서 1분 이상 가열한다.',
+      app: '남은 음식 보관 가능 기간의 공식 수치는 확인하지 못했다(데이터 없음). 보호자가 먹일 기한을 직접 입력해야 사용 가능으로 본다.' },
+    { id: 'refreeze', type: '제품 표시', src: 'mfdsLabel',
+      text: '냉동제품에는 "이미 냉동되었으니 해동 후 다시 냉동하지 마십시오" 표시 의무가 있다.',
+      app: '해동일이 기록된 재고를 냉동으로 옮기려 하면 보류한다.' },
+    { id: 'honey', type: '공식 권고', src: 'mfdsHoney',
+      text: '1세(12개월) 미만 영아에게 벌꿀을 먹이지 않는다(영아 보툴리누스증). 열에 강한 포자라 일반 조리로 없어지지 않는다.',
+      app: '12개월 미만이면 꿀이 든 재료·메뉴를 제외한다. (원문 대조 필요)' },
+    { id: 'salt-sugar', type: '공식 권고', src: 'kdcaWeaning',
+      text: '처음부터 달고 짠 맛에 길들여지지 않도록 주의한다. 설탕과 주스·가당 음료는 영양가 있는 음식에 대한 식욕을 떨어뜨릴 수 있어 피한다.',
+      app: '설탕·소금·간장 등 조미 단어가 든 메뉴는 보류하고 보호자 확인을 받는다. 가족 식사는 간하기 전에 덜어내도록 안내한다.' },
+    { id: 'choke', type: '공식 권고', src: 'choke',
+      text: '땅콩, 포도알, 익히지 않은 당근처럼 기도를 막을 수 있는 딱딱하고 둥근 고형식은 피하고 먹기 쉬운 크기로 준비한다. 견과류는 갈거나 페이스트 형태만 고려한다.',
+      app: '해당 단어가 든 재료·메뉴는 보류한다. 2차 자료로 확인한 항목이라 원문 대조가 필요하다.' },
+    { id: 'texture', type: '개별 판단', src: 'kdcaWeaning',
+      text: '모든 아이에게 똑같이 적용할 절대적 지침은 없고, 공식 권고를 바탕으로 아이의 개별 상황에 맞춰 제공한다.',
+      app: '월령으로 질감·크기를 자동 결정하지 않는다. 보호자가 설정한 "현재 질감"만 사용한다.' },
+    { id: 'unknown-open', type: '앱 보수 규칙', src: null,
+      text: '개봉 후 사용기한의 일반 공식 수치는 확인하지 못했다(데이터 없음).',
+      app: '개봉한 재고는 포장 안내를 보고 보호자가 사용기한을 입력해야 사용 가능으로 본다.' }
+  ];
+
+  // 알레르기 유발물질 19종과 보조 별칭(보수적으로 넓게 잡음 → 오탐은 보류로 처리)
+  var ALLERGENS = [
+    { key: 'egg', label: '알류(달걀)', words: ['알류', '달걀', '계란', '난백', '난황', '알부민', '메추리알', '오리알', '마요네즈', '에그'] },
+    { key: 'milk', label: '우유', words: ['우유', '카제인', '유청', '치즈', '요거트', '요구르트', '버터', '분유', '크림', '연유', '유당', '락토'] },
+    { key: 'buckwheat', label: '메밀', words: ['메밀'] },
+    { key: 'peanut', label: '땅콩', words: ['땅콩', '피넛'] },
+    { key: 'soy', label: '대두(콩)', words: ['대두', '콩', '두부', '두유', '된장', '간장', '청국장', '레시틴'] },
+    { key: 'wheat', label: '밀', words: ['밀가루', '소맥', '글루텐', '빵', '국수', '파스타', '라면', '수제비', '쿠키', '과자'], exact: ['밀'] },
+    { key: 'mackerel', label: '고등어', words: ['고등어'] },
+    { key: 'crab', label: '게', words: ['꽃게', '대게', '게살', '게맛살', '게장', '크랩', '홍게'], label19: /(^|[\s,()·、/])게(\s|,|\)|함유|$)/ },
+    { key: 'shrimp', label: '새우', words: ['새우'] },
+    { key: 'pork', label: '돼지고기', words: ['돼지', '삼겹', '목살', '햄', '베이컨', '소시지'] },
+    { key: 'peach', label: '복숭아', words: ['복숭아', '백도', '황도'] },
+    { key: 'tomato', label: '토마토', words: ['토마토', '케첩', '케찹'] },
+    { key: 'sulfite', label: '아황산류', words: ['아황산', '이산화황', '메타중아황산'] },
+    { key: 'walnut', label: '호두', words: ['호두'] },
+    { key: 'chicken', label: '닭고기', words: ['닭', '치킨'] },
+    { key: 'beef', label: '쇠고기', words: ['쇠고기', '소고기', '한우', '우둔', '사태'] },
+    { key: 'squid', label: '오징어', words: ['오징어'] },
+    { key: 'shellfish', label: '조개류', words: ['조개', '굴', '전복', '홍합', '바지락', '모시조개'] },
+    { key: 'pinenut', label: '잣', words: ['잣'] }
+  ];
+  var ALLERGEN_BY_KEY = {};
+  ALLERGENS.forEach(function (a) { ALLERGEN_BY_KEY[a.key] = a; });
+
+  var KIND_LABEL = {
+    diagnosed: '진단된 알레르기', suspected: '의심 반응', consult: '의료진 상담 필요',
+    taboo: '가족 금기·종교', dislike: '비선호'
+  };
+
+  var SEASONING = ['소금', '설탕', '간장', '된장', '고추장', '케첩', '케찹', '마요네즈', '시럽', '올리고당', '조미료', '다시다', '굴소스', '참치액', '액젓', '쌈장', '미원', '맛소금'];
+  var CHOKE = ['통땅콩', '땅콩', '포도', '생당근', '날당근', '익히지 않은 당근', '견과', '호두', '잣', '아몬드', '캐슈'];
+  var FRESH_SINGLE = ['쌀', '찹쌀', '감자', '고구마', '당근', '애호박', '호박', '단호박', '양파', '브로콜리', '시금치', '양배추', '무', '콜리플라워', '소고기', '쇠고기', '닭고기', '닭가슴살', '돼지고기', '달걀', '계란', '바나나', '사과', '배', '귤', '오이', '파프리카', '버섯', '대파', '마늘'];
+
+  // ---------- 날짜 ----------
+  function pad(n) { return (n < 10 ? '0' : '') + n; }
+  function ymd(d) { return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()); }
+  function parseYmd(s) {
+    if (!s) return null;
+    var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(s));
+    if (!m) return null;
+    return new Date(+m[1], +m[2] - 1, +m[3]);
+  }
+  function daysBetween(fromStr, toStr) {
+    var a = parseYmd(fromStr), b = parseYmd(toStr);
+    if (!a || !b) return null;
+    return Math.round((b - a) / 86400000);
+  }
+  function addDays(str, n) {
+    var d = parseYmd(str); d.setDate(d.getDate() + n); return ymd(d);
+  }
+  function ageMonths(birthStr, todayStr) {
+    var b = parseYmd(birthStr), t = parseYmd(todayStr);
+    if (!b || !t) return null;
+    var m = (t.getFullYear() - b.getFullYear()) * 12 + (t.getMonth() - b.getMonth());
+    if (t.getDate() < b.getDate()) m -= 1;
+    return Math.max(0, m);
+  }
+
+  // ---------- 이름·알레르기 ----------
+  function normalizeName(s) {
+    return String(s || '').toLowerCase()
+      .replace(/\[[^\]]*\]|\([^)]*\)/g, ' ')
+      .replace(/\d+(\.\d+)?\s*(kg|g|ml|l|리터|입|구|개|팩|봉|통|병|박스|세트)/gi, ' ')
+      .replace(/[^0-9a-z가-힣]/g, '');
+  }
+
+  function wordsMatch(text, a) {
+    var t = String(text || '');
+    var i;
+    for (i = 0; i < a.words.length; i++) if (t.indexOf(a.words[i]) >= 0) return true;
+    if (a.exact) {
+      for (i = 0; i < a.exact.length; i++) {
+        var re = new RegExp('(^|[\\s,()·、/])' + a.exact[i] + '(\\s|,|\\)|함유|$)');
+        if (re.test(t)) return true;
+      }
+    }
+    if (a.label19 && a.label19.test(t)) return true;
+    return false;
+  }
+
+  // 텍스트(상품명·원재료 문구·조리 설명)에서 유발물질 키를 찾는다.
+  function detectAllergens(text) {
+    var out = [];
+    ALLERGENS.forEach(function (a) { if (wordsMatch(text, a)) out.push(a.key); });
+    return out;
+  }
+
+  function containsAny(text, list) {
+    var t = String(text || '');
+    for (var i = 0; i < list.length; i++) if (t.indexOf(list[i]) >= 0) return list[i];
+    return null;
+  }
+
+  function restrictionLabel(r) {
+    if (r.type === 'allergen') return (ALLERGEN_BY_KEY[r.key] || { label: r.key }).label;
+    return r.text;
+  }
+
+  // 이름·텍스트 한 줄이 제한/연령 규칙에 걸리는지. level: exclude | hold
+  function checkText(text, ctx, opts) {
+    var out = [];
+    var t = String(text || '');
+    var o = opts || {};
+    if (ctx.ageMonths != null && ctx.ageMonths < 12 && /꿀|벌꿀|허니/.test(t)) {
+      out.push({ level: 'exclude', code: 'honey', text: '12개월 미만에게 꿀 금지', src: 'mfdsHoney' });
+    }
+    var detected = detectAllergens(t);
+    (ctx.restrictions || []).forEach(function (r) {
+      if (r.active === false || r.kind === 'dislike') return;
+      var hit = false;
+      if (r.type === 'allergen') hit = detected.indexOf(r.key) >= 0 || (o.tags || []).indexOf(r.key) >= 0;
+      else hit = !!r.text && t.indexOf(r.text) >= 0;
+      if (hit) out.push({ level: 'exclude', code: 'restriction', text: KIND_LABEL[r.kind] + ': ' + restrictionLabel(r) + ' 포함', src: 'kdcaInfant' });
+    });
+    return out;
+  }
+
+  function scanRecipeText(text, ctx) {
+    var out = checkText(text, ctx);
+    var s = containsAny(text, SEASONING);
+    if (s) out.push({ level: 'hold', code: 'seasoning', text: '조미 재료(' + s + ') 언급 — 간·당 주의, 보호자 확인', src: 'kdcaWeaning' });
+    var c = containsAny(text, CHOKE);
+    if (c) out.push({ level: 'hold', code: 'choke', text: '질식 주의 재료(' + c + ') — 통째 형태 금지, 보호자 확인', src: 'choke' });
+    return out;
+  }
+
+  // ---------- 재고 로트 판정 ----------
+  function effectiveExpiry(lot) {
+    var ds = [lot.expiry, lot.useBy].filter(Boolean).sort();
+    return ds[0] || null;
+  }
+
+  function evaluateLot(lot, ctx) {
+    var res = { state: 'ok', reasons: [], days: null, soon: false, expired: false, gone: false };
+    function add(level, code, text, src) {
+      res.reasons.push({ level: level, code: code, text: text, src: src || null });
+      if (level === 'exclude') res.state = 'exclude';
+      else if (level === 'hold' && res.state !== 'exclude') res.state = 'hold';
+    }
+    if (lot.status === 'used' || lot.status === 'discarded' || !(lot.qty > 0)) {
+      res.gone = true; res.state = 'gone';
+      res.reasons.push({ level: 'gone', code: 'gone', text: lot.status === 'discarded' ? '폐기됨' : '사용 완료', src: null });
+      return res;
+    }
+    var exp = effectiveExpiry(lot);
+    if (exp) {
+      res.days = daysBetween(ctx.today, exp);
+      if (res.days < 0) { res.expired = true; add('exclude', 'expired', '기한 경과 (' + exp + ')', 'mfdsExpiry'); }
+      else if (res.days <= 2) res.soon = true;
+    }
+    checkText(lot.name, ctx, { tags: lot.allergens }).forEach(function (r) { add(r.level, r.code, r.text, r.src); });
+    (lot.mayContain || []).forEach(function (k) {
+      (ctx.restrictions || []).forEach(function (r) {
+        if (r.type === 'allergen' && r.key === k && r.active !== false && r.kind !== 'dislike') {
+          add('hold', 'may-contain', '라벨의 혼입 가능 문구(' + ((ALLERGEN_BY_KEY[k] || {}).label || k) + ') — 보호자 판단 필요', 'mfdsLabel');
+        }
+      });
+    });
+    if (!lot.location) add('hold', 'no-location', '보관 위치 미확인', 'mfdsStorage');
+    if (lot.processed && !lot.labelChecked) add('hold', 'label', '가공식품 — 라벨(원재료·알레르기 표시) 확인 필요', 'mfdsLabel');
+    if (!lot.expiry && !lot.useBy) add('hold', 'no-date', '기한 표시 없음 — 포장의 소비기한 또는 사용기한 입력 필요', 'mfdsExpiry');
+    else if (lot.openedDate && !lot.useBy) add('hold', 'open-unknown', '개봉 후 사용기한 미입력 — 포장 안내 확인 필요');
+    if (lot.thawDate && lot.location === 'freezer') add('hold', 'refreeze', '해동 이력이 있는데 냉동 보관으로 표시됨 — 재냉동 금지', 'mfdsLabel');
+    if (lot.cookedDate && !lot.useBy) add('hold', 'leftover', '조리 음식 — 먹일 기한을 보호자가 입력해야 함', 'mfdsHeat');
+    if (lot.verified === false) add('hold', 'unverified', '입력 내용 확인 대기');
+    return res;
+  }
+
+  // ---------- 레시피 판정 ----------
+  function foodTried(name, tried) {
+    var n = normalizeName(name);
+    if (!n) return false;
+    return (tried || []).some(function (t) {
+      var tn = normalizeName(t.name);
+      return tn && (n.indexOf(tn) >= 0 || tn.indexOf(n) >= 0);
+    });
+  }
+
+  function evaluateRecipe(recipe, lots, evals, ctx) {
+    var res = { state: 'ok', reasons: [], ingredients: [], soonCount: 0, newFoods: [] };
+    function add(level, code, text, src) {
+      res.reasons.push({ level: level, code: code, text: text, src: src || null });
+      var rank = { ok: 0, missing: 1, hold: 2, exclude: 3 };
+      var target = level === 'exclude' ? 'exclude' : level === 'hold' ? 'hold' : 'missing';
+      if (rank[target] > rank[res.state]) res.state = target;
+    }
+    (recipe.ingredients || []).forEach(function (ing) {
+      var info = { label: ing.label, state: 'missing', lot: null, reasons: [] };
+      var pool = lots.filter(function (l) {
+        if (ing.lotId) return l.id === ing.lotId;
+        return (ing.match || [ing.label]).some(function (m) { return normalizeName(l.name).indexOf(normalizeName(m)) >= 0; });
+      });
+      var oks = pool.filter(function (l) { return evals[l.id] && evals[l.id].state === 'ok'; });
+      oks.sort(function (a, b) {
+        var da = evals[a.id].days, db = evals[b.id].days;
+        return (da == null ? 999 : da) - (db == null ? 999 : db);
+      });
+      if (oks.length) {
+        info.state = 'ok'; info.lot = oks[0];
+        if (evals[oks[0].id].soon) res.soonCount++;
+      } else {
+        var held = pool.filter(function (l) { return evals[l.id] && evals[l.id].state === 'hold'; });
+        var excl = pool.filter(function (l) { return evals[l.id] && evals[l.id].state === 'exclude'; });
+        if (held.length) { info.state = 'hold'; info.reasons = evals[held[0].id].reasons; info.lot = held[0]; }
+        else if (excl.length) { info.state = 'missing'; info.reasons = evals[excl[0].id].reasons; }
+        else if (!ing.optional) info.state = 'missing';
+        else info.state = 'ok';
+      }
+      // 재고와 무관하게 재료 이름 자체가 제한/연령 규칙에 걸리는지
+      checkText(ing.label + ' ' + (info.lot ? info.lot.name : ''), ctx, { tags: info.lot ? info.lot.allergens : [] }).forEach(function (r) {
+        add(r.level, r.code, ing.label + ': ' + r.text, r.src);
+      });
+      if (!ing.optional) {
+        if (info.state === 'hold') add('hold', 'ing-hold', ing.label + ': 확인 대기 재고', null);
+        else if (info.state === 'missing') add('missing', 'ing-missing', ing.label + ': 사용 가능한 재고 없음', null);
+      }
+      var nm = info.lot ? info.lot.name : ing.label;
+      if (!foodTried(nm, ctx.tried) && !foodTried(ing.label, ctx.tried)) res.newFoods.push(ing.label);
+      res.ingredients.push(info);
+    });
+    scanRecipeText([recipe.name, (recipe.steps || []).join(' '), (recipe.ingredients || []).map(function (i) { return i.amount || ''; }).join(' ')].join(' '), ctx)
+      .forEach(function (r) { add(r.level, r.code, r.text, r.src); });
+    var observing = (ctx.tried || []).filter(function (t) { return t.status === 'observing' && t.observeUntil && t.observeUntil >= ctx.today; });
+    if (res.newFoods.length >= 2) add('hold', 'new-multi', '새 식품이 2가지 이상(' + res.newFoods.join(', ') + ') — 한 번에 한 가지씩', 'kdcaWeaning');
+    if (observing.length && res.newFoods.length) {
+      add('hold', 'new-observing', '관찰 중인 새 식품(' + observing.map(function (t) { return t.name; }).join(', ') + ')이 있어 다른 새 식품(' + res.newFoods.join(', ') + ') 보류', 'kdcaWeaning');
+    }
+    return res;
+  }
+
+  // ---------- 주문 텍스트 ----------
+  var PII_LINE = /(\d{2,3}-\d{3,4}-\d{4})|(\d{4}[- ]\d{4}[- ]\d{4}[- ]\d{4})|(주소|배송지|받는\s*분|수령인|수취인|연락처|휴대폰|전화|카드|계좌|결제\s*수단|결제수단|우편번호|공동현관|현관)|((서울|부산|대구|인천|광주|대전|울산|세종|경기|강원|충북|충남|전북|전남|경북|경남|제주).*(구|군|시).*(로|길|동)\s*\d)/;
+
+  function scrubPII(text) {
+    return String(text || '').split(/\r?\n/).filter(function (l) { return !PII_LINE.test(l); }).join('\n');
+  }
+
+  var NOISE_LINE = /^(주문\s*(번호|일|일시|내역|상세|완료)|결제|배송(비|중|완료|예정|상태)?|합계|총\s|할인|쿠폰|적립|상품\s*금액|도착|예정|영수증|판매자|로켓|새벽|판매|구매|카드|원$|포인트|캐시|주문하신|감사합니다|문의|고객센터|반품|교환\s*신청|리뷰|재구매|장바구니|바로구매)/;
+  var PRICE = /[\d,]+\s*원/g;
+  var STATUS_CANCEL = /(취소|품절|환불|결품|반품\s*완료)/;
+  var STATUS_SUBST = /(대체\s*상품|대체|교환)/;
+
+  function parseOrderLine(raw, aliases) {
+    var line = raw.trim();
+    if (!line) return null;
+    var status = 'normal';
+    if (STATUS_CANCEL.test(line)) status = 'cancelled';
+    else if (STATUS_SUBST.test(line)) status = 'substituted';
+    if (/^[\d,.\s원]+$/.test(line)) return null;
+    if (/^\d{4}[.\-/]\s?\d{1,2}[.\-/]\s?\d{1,2}/.test(line)) return null;
+    if (NOISE_LINE.test(line) && !/\d+\s*(g|kg|ml|개|팩|봉|입)/i.test(line)) return null;
+
+    var brand = '';
+    var bm = /^\s*[\[(]([^\])]{1,15})[\])]/.exec(line);
+    if (bm) brand = bm[1];
+
+    var qty = 1;
+    var qm = /(?:수량\s*[:：]?\s*(\d{1,3}))|(?:[x×X*]\s*(\d{1,3})(?!\d))|(?:(\d{1,3})\s*(?:개|팩|봉|통|병|박스|세트)(?!\s*입))/.exec(line);
+    if (qm) qty = +(qm[1] || qm[2] || qm[3]);
+
+    var size = '';
+    var sm = /(\d+(?:\.\d+)?)\s*(kg|g|ml|l|리터|입|구)(?![가-힣a-z])/i.exec(line);
+    if (sm) size = sm[1] + sm[2];
+
+    var name = line
+      .replace(PRICE, ' ')
+      .replace(/(?:수량\s*[:：]?\s*\d{1,3}\s*개?)/g, ' ')
+      .replace(/[x×X*]\s*\d{1,3}(?!\d)/g, ' ')
+      .replace(/\d{1,3}\s*(?:개|팩|봉|통|병|박스|세트)(?!\s*입)/g, ' ')
+      .replace(/\d+(?:\.\d+)?\s*(?:kg|g|ml|l|리터|입|구)(?![가-힣a-z])/gi, ' ')
+      .replace(/(취소|품절|환불|결품|대체\s*상품|대체|교환|완료|됨)/g, ' ')
+      .replace(/^\s*[\[(][^\])]{1,15}[\])]/, ' ')
+      .replace(/[|,·]/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+    var hasPrice = /[\d,]+\s*원/.test(line);
+    if (!name || /^[\d\s]+$/.test(name)) return null;
+    // 쌀·무·배처럼 한 글자 식품명은 가격·수량·규격이 함께 있을 때만 상품 줄로 본다.
+    if (name.length < 2 && !(size || qm || hasPrice)) return null;
+
+    var key = normalizeName(name);
+    var alias = aliases && aliases[key];
+    var confidence = alias ? 'high' : (size || qm || hasPrice ? 'mid' : 'low');
+    return { raw: raw.trim(), name: alias ? alias.name : name, brand: brand, qty: qty, size: size, status: status, confidence: confidence, alias: alias || null, key: key };
+  }
+
+  function parseOrderText(text, aliases) {
+    var safe = scrubPII(text);
+    var out = [];
+    safe.split(/\r?\n/).forEach(function (l) {
+      var r = parseOrderLine(l, aliases);
+      if (r) out.push(r);
+    });
+    return out;
+  }
+
+  function guessProcessed(name) {
+    return !containsAny(name, FRESH_SINGLE);
+  }
+
+  // ---------- 외부 AI 프롬프트 / 답변 ----------
+  function buildRecipePrompt(opts) {
+    // opts: {ageMonths, textureLabel, allowed:[{code,name,qty,unit,location,days}], triedNames, recent:[], count, maxMinutes}
+    var L = [];
+    L.push('역할: 영유아 식단을 돕는 조리 도우미입니다. 의학적 조언이나 안전 보증 문구는 쓰지 마세요.');
+    L.push('');
+    L.push('[조건]');
+    L.push('- 아기 월령: ' + opts.ageMonths + '개월');
+    L.push('- 현재 질감(보호자 설정): ' + opts.textureLabel);
+    L.push('- 메뉴 ' + opts.count + '개를 제안하세요. 조리 시간은 ' + opts.maxMinutes + '분 이내.');
+    L.push('- 아래 [허용 재료] 목록의 재료만 사용하세요. 목록에 없는 재료, 소금·설탕·간장·꿀 등 조미료·양념·기름은 쓰지 마세요.');
+    L.push('- 소비기한이 임박한 재료(표시)를 우선 사용하세요.');
+    L.push('- [먹어본 식품]에 없는 재료는 새 식품입니다. 한 메뉴에 새 식품이 2가지 이상 들어가지 않게 하세요.');
+    L.push('- 통땅콩, 포도알, 익히지 않은 당근 등 기도를 막을 수 있는 형태는 쓰지 마세요.');
+    L.push('- 최근 먹은 메뉴와 겹치지 않게 하세요.');
+    L.push('');
+    L.push('[허용 재료] 코드 | 재료 | 수량 | 보관 | 기한');
+    opts.allowed.forEach(function (a) {
+      var d = a.days == null ? '표시 확인됨' : (a.days <= 2 ? 'D-' + a.days + ' (우선 사용)' : 'D-' + a.days);
+      L.push(a.code + ' | ' + a.name + ' | ' + a.qty + (a.unit || '') + ' | ' + a.location + ' | ' + d);
+    });
+    L.push('');
+    L.push('[먹어본 식품] ' + (opts.triedNames.length ? opts.triedNames.join(', ') : '(없음)'));
+    L.push('[최근 먹은 메뉴] ' + (opts.recent.length ? opts.recent.join(', ') : '(없음)'));
+    L.push('');
+    L.push('[답변 형식] 설명 없이 아래 JSON 하나만 출력하세요. ingredients의 id는 반드시 [허용 재료]의 코드(I1, I2 …)만 쓰세요.');
+    L.push('{"menus":[{"name":"메뉴 이름","minutes":20,"ingredients":[{"id":"I1","amount":"1/4모"}],"steps":["1단계 설명","2단계 설명"]}]}');
+    return L.join('\n');
+  }
+
+  function extractJson(raw) {
+    var s = String(raw || '').trim();
+    var fence = /```(?:json)?\s*([\s\S]*?)```/i.exec(s);
+    if (fence) s = fence[1].trim();
+    var a = s.indexOf('{'), b = s.lastIndexOf('}');
+    if (a < 0 || b <= a) return null;
+    try { return JSON.parse(s.slice(a, b + 1)); } catch (e) { return null; }
+  }
+
+  // 외부 AI 답변을 검사해 후보로 변환. codeMap: {I1: lot}
+  function parseAiAnswer(raw, codeMap) {
+    var data = extractJson(raw);
+    if (!data || !Array.isArray(data.menus)) return { ok: false, error: '형식을 읽지 못했습니다. JSON 하나만 붙여넣었는지 확인하거나 "형식 수정 요청"을 사용하세요.', menus: [], rejected: [] };
+    var menus = [], rejected = [];
+    data.menus.forEach(function (m, i) {
+      var name = m && typeof m.name === 'string' ? m.name.trim() : '';
+      var why = [];
+      if (!name) why.push('메뉴 이름이 없음');
+      if (!m || !Array.isArray(m.ingredients) || !m.ingredients.length) why.push('재료가 없음');
+      if (!m || !Array.isArray(m.steps) || !m.steps.length) why.push('조리 단계가 없음');
+      var ings = [];
+      if (!why.length) {
+        m.ingredients.forEach(function (ing) {
+          var lot = ing && codeMap[String(ing.id).trim()];
+          if (!lot) why.push('허용 목록에 없는 재료 코드(' + (ing && ing.id) + ')');
+          else ings.push({ label: lot.name, lotId: lot.id, amount: String(ing.amount || '').slice(0, 40), match: [lot.name] });
+        });
+      }
+      if (why.length) { rejected.push({ name: name || ('메뉴 ' + (i + 1)), why: why }); return; }
+      menus.push({
+        name: name.slice(0, 40),
+        minutes: Math.max(1, Math.min(180, Number(m.minutes) || 20)),
+        ingredients: ings,
+        steps: m.steps.map(function (s) { return String(s).slice(0, 200); }).slice(0, 15)
+      });
+    });
+    return { ok: true, menus: menus, rejected: rejected };
+  }
+
+  var api = {
+    RULESET: RULESET, SRC: SRC, RULES: RULES, ALLERGENS: ALLERGENS, ALLERGEN_BY_KEY: ALLERGEN_BY_KEY,
+    KIND_LABEL: KIND_LABEL, SEASONING: SEASONING, CHOKE: CHOKE, FRESH_SINGLE: FRESH_SINGLE,
+    ymd: ymd, parseYmd: parseYmd, daysBetween: daysBetween, addDays: addDays, ageMonths: ageMonths,
+    normalizeName: normalizeName, detectAllergens: detectAllergens, checkText: checkText, scanRecipeText: scanRecipeText,
+    evaluateLot: evaluateLot, evaluateRecipe: evaluateRecipe, effectiveExpiry: effectiveExpiry, foodTried: foodTried,
+    scrubPII: scrubPII, parseOrderText: parseOrderText, guessProcessed: guessProcessed,
+    buildRecipePrompt: buildRecipePrompt, extractJson: extractJson, parseAiAnswer: parseAiAnswer, restrictionLabel: restrictionLabel
+  };
+  if (typeof module !== 'undefined' && module.exports) module.exports = api;
+  else root.Rules = api;
+})(typeof window !== 'undefined' ? window : globalThis);
