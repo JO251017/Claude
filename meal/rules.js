@@ -428,7 +428,7 @@
       })(0, 0, 0);
       if (!best) return;
       var score = 0, total = 0;
-      c.forEach(function (l, i) { var d = evals[l.id].days; if (d != null && d <= 3) score += 3; if (l.leftoverOn) score += 2; total += best.counts[i] * l.cubeG; });
+      c.forEach(function (l, i) { var d = evals[l.id].days; if (d != null && d <= 3) score += 3; total += best.counts[i] * l.cubeG; });
       var name = c.map(function (l) { return l.name; }).join(' + ');
       if ((o.recent || []).indexOf(name) >= 0) score -= 5;
       score -= best.cost / 100;

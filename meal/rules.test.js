@@ -312,11 +312,9 @@ function t2() {
     assert.deepStrictEqual(R.composeMenus('점심', lots.filter(l => l.id !== 's1'), ev, {}), []);
     const big = lots.map(l => Object.assign({}, l, { cubeG: 500 })); assert.deepStrictEqual(R.composeMenus('저녁', big, ev, {}), []);
   });
-  t('기한 지난 큐브는 조합에서 빠짐, 임박·남은 큐브 우선', () => {
+  t('기한 지난 큐브는 조합에서 빠짐', () => {
     const l2 = lots.map(l => l.id === 'm1' ? Object.assign({}, l, { expiry: '2026-11-20' }) : l); const ev2 = Object.fromEntries(l2.map(l => [l.id, R.evaluateLot(l, base)]));
     assert(!R.composeMenus('저녁', l2, ev2, {}).some(m => /소고기/.test(m.name)));
-    const l3 = lots.map(l => l.id === 'm2' ? Object.assign({}, l, { leftoverOn: today }) : l); const ev3 = Object.fromEntries(l3.map(l => [l.id, R.evaluateLot(l, base)]));
-    assert(/닭고기/.test(R.composeMenus('저녁', l3, ev3, {})[0].name));
   });
   t('조합 메뉴 재료는 lotId로 연결되고 개수를 가짐', () => { const m = R.composeMenus('점심', lots, ev, {})[0]; assert(m.ingredients.every(i => i.lotId && i.count >= 1)); });
 })();
