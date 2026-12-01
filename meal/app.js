@@ -9,6 +9,7 @@
   var LOC = { fridge: '냉장', freezer: '냉동', room: '실온' };
   var TEXTURES = { mash: '곱게 으깬 · 퓌레', minced: '잘게 다진', soft: '부드러운 한입 크기', family: '가족식에 가깝게(잘게 자름)' };
   var SLOTS = ['아침', '점심', '저녁'];
+  function refreshSlots() { SLOTS.length = 0; ['아침', '점심', '저녁'].concat(S.settings.snack ? ['간식'] : []).forEach(function (x) { SLOTS.push(x); }); }
   var AMOUNTS = { little: '조금', normal: '보통', much: '많이', refused: '거부' };
   var UNITS = ['개', '팩', '봉', '통', '병', '모', '단', 'g', 'ml'];
   var COMMON_FOODS = ['쌀', '감자', '고구마', '당근', '애호박', '단호박', '브로콜리', '양파', '시금치', '두부', '소고기', '닭고기', '달걀', '바나나', '사과', '배', '오트밀', '요거트', '밀가루', '생선', '새우'];
@@ -35,10 +36,11 @@
       restrictions: [], restrictionsReviewed: false, tried: [], lots: [],
       candidates: [], plan: {}, logs: [], reactions: [], lastPrompt: null,
       temps: [], shelfHistory: {}, sync: { code: '', rev: 0, last: '', status: '' }, meta: { t: {}, del: {} }, createdAt: new Date().toISOString(),
-      settings: { groqKey: '', obsDays: 3, notify: false, lastNotified: '', tempEveryDays: 7, labelMode: 'easy', backupEveryDays: 7, lastBackup: '', backupSnooze: '', persisted: false, baseDays: {} }
+      settings: { groqKey: '', obsDays: 3, notify: false, lastNotified: '', tempEveryDays: 7, labelMode: 'easy', backupEveryDays: 7, lastBackup: '', backupSnooze: '', persisted: false, baseDays: {}, snack: false }
     };
   }
   var S = load();
+  refreshSlots();
   function load() {
     var d = defaults();
     try {
@@ -529,8 +531,8 @@
   }
 
   // ---------------- 베이스 추가 (입력 최소화) ----------------
-  var BASE_PRESETS = { meat: ['소고기', '돼지고기', '닭고기', '흰살생선', '달걀'], veg: ['애호박', '당근', '브로콜리', '감자', '단호박', '시금치', '양파', '고구마', '양배추'], grain: ['진밥 소분', '오트밀 큐브'], soup: ['육수 큐브', '야채 육수 큐브'], fruit: ['바나나', '사과'] };
-  var BASE_G = { grain: 70, soup: 30, meat: 20, veg: 20, fruit: 20 };
+  var BASE_PRESETS = { meat: ['소고기', '돼지고기', '닭고기', '흰살생선', '달걀'], veg: ['애호박', '당근', '브로콜리', '감자', '단호박', '시금치', '양파', '고구마', '양배추'], grain: ['진밥 소분', '오트밀 큐브'], soup: ['육수 큐브', '야채 육수 큐브'], side: ['달걀찜 큐브', '두부 반찬 큐브'], fruit: ['바나나', '사과'], snack: ['고구마 간식 큐브', '과일 퓨레 큐브'] };
+  var BASE_G = { grain: 70, soup: 30, meat: 20, veg: 20, side: 30, fruit: 20, snack: 30 };
   function presetName(p) { return /큐브|소분/.test(p) ? p : p + ' 큐브'; }
   // 전에 만든 베이스를 자주 만든 순서로(같은 이름은 하나로). 기간을 알 수 있는 것만 한 번에 추가할 수 있다.
   function frequentBases() {
@@ -1161,6 +1163,9 @@
     screen.appendChild(pageHead('설정'));
     var c = ctx();
     screen.appendChild(iosGroup('', [iosRow('아이 프로필', (S.child.nick || '우리 아이') + (c.ageMonths != null ? ' · ' + c.ageMonths + '개월' : ''), function () { profileSheet(false); })]));
+    screen.appendChild(iosGroup('식단', [
+      iosRow('간식 끼니', S.settings.snack ? '사용' : '사용 안 함', function () { mutate(function (st) { st.settings.snack = !st.settings.snack; }); refreshSlots(); render(); toast(S.settings.snack ? '간식 끼니를 켰어요 (과일·간식 큐브 1개)' : '간식 끼니를 껐어요'); })],
+      '아침 오트밀 · 점심 식판식(밥+국+고기+야채, 반찬은 선택) · 저녁 한 그릇 · 한 끼 200~220g. 간식은 켜면 과일·간식 큐브 1개로 짜요.'));
     screen.appendChild(iosGroup('안전', [
       iosRow('알레르기·금기', S.restrictions.length ? S.restrictions.length + '개' : (S.restrictionsReviewed ? '없음' : '미확인'), restrictionsSheet),
       iosRow('먹어본 식품', S.tried.length + '개', triedSheet),

@@ -365,14 +365,15 @@
     min: 200, max: 220, unit: 'g',
     slots: {
       '아침': { label: '오트밀', rule: '오트밀 한 그릇' },
-      '점심': { label: '식판식', rule: '밥 + 국 + 고기(소고기·돼지고기·생선 중 하나) + 야채', roles: ['밥', '국', '고기', '야채'] },
-      '저녁': { label: '한 그릇 요리', rule: '한 그릇으로 완결되는 요리(밥·고기·야채가 한 그릇에)' }
+      '점심': { label: '식판식', rule: '밥 + 국 + 고기(소고기·돼지고기·생선 중 하나) + 야채 (+ 반찬 선택)', roles: ['밥', '국', '고기', '야채'] },
+      '저녁': { label: '한 그릇 요리', rule: '한 그릇으로 완결되는 요리(밥·고기·야채가 한 그릇에)' },
+      '간식': { label: '간식', rule: '과일·간식 큐브 1개', range: [0, 100000], single: true }
     }
   };
   var PROTEIN_RE = /소고기|쇠고기|한우|돼지|생선|대구|명태|가자미|연어|조기|흰살/;
   function slotFit(recipe) {
     var out = [], sl = recipe.slot && MEAL_PLAN.slots[recipe.slot];
-    if (!sl) return out;
+    if (!sl || recipe.slot === '간식') return out;
     var names = (recipe.ingredients || []).map(function (i) { return i.label; }).join(' ') + ' ' + (recipe.name || '');
     if (recipe.slot === '아침' && !/오트밀|귀리/.test(names)) out.push({ level: 'missing', code: 'slot-oat', text: '아침은 오트밀 메뉴만 추천해요' });
     if (recipe.slot === '점심') {
@@ -389,12 +390,14 @@
   }
 
   // ---------- 큐브 베이스 조합 ----------
-  // 모든 재고를 큐브로 소분해 두므로, 끼니 구성에 맞게 큐브를 골라 한 끼 분량(200~220g)으로 조합한다.
-  var CATS = [['grain', '곡류·밥'], ['soup', '국물·육수'], ['meat', '고기·생선'], ['veg', '야채'], ['fruit', '과일']];
+  // 모든 재고를 큐브로 소분해 두므로, 끼니 구성(탄수화물+단백질+채소 뼈대에 국·반찬을 더함)에 맞게 큐브를 골라 한 끼 분량(200~220g)으로 조합한다.
+  var CATS = [['grain', '곡류·밥'], ['soup', '국물·육수'], ['meat', '고기·생선'], ['veg', '야채'], ['side', '반찬'], ['fruit', '과일'], ['snack', '간식']];
   function guessCat(name) {
     var n = String(name || '');
     if (/육수|국물|사골|멸치|다시/.test(n)) return 'soup';
     if (/오트밀|귀리|진밥|죽|밥|쌀|국수|미음/.test(n)) return 'grain';
+    if (/간식|쿠키|팬케이크|핑거|떡/.test(n)) return 'snack';
+    if (/반찬|무침|나물|찜|조림/.test(n)) return 'side';
     if (/소고기|쇠고기|돼지|생선|대구|명태|가자미|연어|조기|닭|고기|달걀|계란|두부/.test(n)) return 'meat';
     if (/바나나|사과|배|딸기|과일|블루베리|복숭아/.test(n)) return 'fruit';
     return 'veg';
@@ -402,60 +405,69 @@
   function catOf(l) { return l.cat || guessCat(l.name); }
   var COMPOSE = {
     '아침': [{ role: '오트밀', cat: 'grain', only: /오트밀|귀리/, share: 1 }],
-    '점심': [{ role: '밥', cat: 'grain', not: /오트밀|귀리/, share: 0.35 }, { role: '국', cat: 'soup', share: 0.25 }, { role: '고기', cat: 'meat', only: PROTEIN_RE, share: 0.2 }, { role: '야채', cat: 'veg', share: 0.2 }],
-    '저녁': [{ role: '밥', cat: 'grain', not: /오트밀|귀리/, share: 0.4 }, { role: '고기', cat: 'meat', share: 0.3 }, { role: '야채', cat: 'veg', share: 0.3 }]
+    '점심': [{ role: '밥', cat: 'grain', not: /오트밀|귀리/, share: 0.35 }, { role: '국', cat: 'soup', share: 0.25 }, { role: '고기', cat: 'meat', only: PROTEIN_RE, share: 0.2 }, { role: '야채', cat: 'veg', share: 0.2 }, { role: '반찬', cat: 'side', share: 0.1, optional: true }],
+    '저녁': [{ role: '밥', cat: 'grain', not: /오트밀|귀리/, share: 0.4 }, { role: '고기', cat: 'meat', share: 0.3 }, { role: '야채', cat: 'veg', share: 0.3 }],
+    '간식': [{ role: '간식', cats: ['snack', 'fruit'], share: 1 }]
   };
   function poolsFor(slot, lots, evals) {
     var roles = COMPOSE[slot] || [];
     var usable = lots.filter(function (l) { var e = evals[l.id]; return e && (e.state === 'ok' || e.state === 'check') && l.cubeG > 0; });
     return roles.map(function (r) {
-      return usable.filter(function (l) { return catOf(l) === r.cat && (!r.only || r.only.test(l.name)) && (!r.not || !r.not.test(l.name)); })
+      var cats = r.cats || [r.cat];
+      return usable.filter(function (l) { return cats.indexOf(catOf(l)) >= 0 && (!r.only || r.only.test(l.name)) && (!r.not || !r.not.test(l.name)); })
         .sort(function (a, b) { var da = evals[a.id].days, db = evals[b.id].days; return (da == null ? 999 : da) - (db == null ? 999 : db); }).slice(0, 3);
     });
   }
-  // 조합이 안 될 때 비어 있는 역할(예: 고기·생선 큐브 없음)을 알려 준다. 모두 있는데 분량을 못 맞추면 '분량'.
-  var ROLE_TEXT = { '오트밀': '오트밀 큐브', '밥': '밥(곡류) 큐브', '국': '국물·육수 큐브', '고기': '고기·생선 큐브', '야채': '야채 큐브' };
+  // 조합이 안 될 때 비어 있는 역할(예: 고기·생선 큐브 없음)을 알려 준다. 선택 역할(반찬)은 없어도 된다.
+  var ROLE_TEXT = { '오트밀': '오트밀 큐브', '밥': '밥(곡류) 큐브', '국': '국물·육수 큐브', '고기': '고기·생선 큐브', '야채': '야채 큐브', '반찬': '반찬 큐브', '간식': '간식·과일 큐브' };
   function composeGaps(slot, lots, evals) {
     var roles = COMPOSE[slot] || [], pools = poolsFor(slot, lots, evals), miss = [];
-    roles.forEach(function (r, i) { if (!pools[i].length) miss.push(ROLE_TEXT[r.role] + (slot === '점심' && r.role === '고기' ? '(소·돼지·생선)' : '')); });
+    roles.forEach(function (r, i) { if (!r.optional && !pools[i].length) miss.push(ROLE_TEXT[r.role] + (slot === '점심' && r.role === '고기' ? '(소·돼지·생선)' : '')); });
     return miss;
   }
   function composeMenus(slot, lots, evals, opts) {
-    var o = opts || {}, roles = COMPOSE[slot], target = (MEAL_PLAN.min + MEAL_PLAN.max) / 2;
-    if (!roles) return [];
-    var pools = poolsFor(slot, lots, evals);
-    if (pools.some(function (p) { return !p.length; })) return [];
-    var combos = [[]];
-    pools.forEach(function (p) { var nx = []; combos.forEach(function (c) { p.forEach(function (l) { nx.push(c.concat([l])); }); }); combos = nx; });
+    var o = opts || {}, allRoles = COMPOSE[slot], sl = MEAL_PLAN.slots[slot] || {};
+    if (!allRoles) return [];
+    var rng = sl.range || [MEAL_PLAN.min, MEAL_PLAN.max], target = sl.range ? 0 : (MEAL_PLAN.min + MEAL_PLAN.max) / 2, maxN = sl.single ? 1 : 8;
+    var allPools = poolsFor(slot, lots, evals);
+    var req = [], withOpt = [];
+    allRoles.forEach(function (r, i) { if (!r.optional) req.push(i); });
+    if (req.some(function (i) { return !allPools[i].length; })) return [];
+    var optIdx = []; allRoles.forEach(function (r, i) { if (r.optional && allPools[i].length) optIdx.push(i); });
+    var variants = [req]; if (optIdx.length) variants.push(req.concat(optIdx));
     var out = [];
-    combos.forEach(function (c) {
-      var best = null, counts = [];
-      (function rec(i, total, cost) {
-        if (i === c.length) { if (total >= MEAL_PLAN.min && total <= MEAL_PLAN.max && (!best || cost < best.cost)) best = { cost: cost, counts: counts.slice() }; return; }
-        for (var n = 1; n <= Math.min(Math.floor(c[i].qty), 8); n++) {
-          var g = n * c[i].cubeG; if (total + g > MEAL_PLAN.max) break;
-          counts[i] = n; rec(i + 1, total + g, cost + Math.abs(g - roles[i].share * target));
-        }
-      })(0, 0, 0);
-      if (!best) return;
-      var score = 0, total = 0;
-      c.forEach(function (l, i) { var d = evals[l.id].days; if (d != null && d <= 3) score += 3; total += best.counts[i] * l.cubeG; });
-      var name = c.map(function (l) { return l.name; }).join(' + ');
-      if ((o.recent || []).indexOf(name) >= 0) score -= 5;
-      score -= best.cost / 100;
-      var heat = roles.some(function (r) { return r.cat === 'meat'; });
-      out.push({ score: score, recipe: {
-        id: 'cmp-' + slot + '-' + c.map(function (l) { return l.id; }).join('-'), name: name, slot: slot, minutes: 10, source: 'compose', totalG: total,
-        dishes: c.map(function (l, i) { return { role: roles[i].role, name: l.name, g: best.counts[i] * l.cubeG }; }),
-        ingredients: c.map(function (l, i) { return { label: l.name, lotId: l.id, match: [l.name], amount: best.counts[i] + '개 (' + (best.counts[i] * l.cubeG) + 'g)', count: best.counts[i] }; }),
-        steps: ['냉동 큐브를 꺼내 냄비나 전자레인지에서 속까지 데운다.' + (heat ? ' 고기·생선 큐브는 중심까지 충분히 다시 가열한다(중심온도 75℃ 1분 이상).' : ''),
-          slot === '점심' ? '밥·국·고기·야채를 식판에 나눠 담는다.' : slot === '저녁' ? '모두 한 그릇에 담아 섞는다.' : '한 그릇에 담는다.',
-          '식힌 뒤 온도를 확인하고 먹인다. 해동한 큐브는 다시 얼리지 않는다.'] } });
+    variants.forEach(function (idxs, vi) {
+      var roles = idxs.map(function (i) { return allRoles[i]; }), pools = idxs.map(function (i) { return allPools[i]; });
+      var combos = [[]];
+      pools.forEach(function (p) { var nx = []; combos.forEach(function (c) { p.forEach(function (l) { nx.push(c.concat([l])); }); }); combos = nx; });
+      combos.forEach(function (c) {
+        var best = null, counts = [];
+        (function rec(i, total, cost) {
+          if (i === c.length) { if (total >= rng[0] && total <= rng[1] && (!best || cost < best.cost)) best = { cost: cost, counts: counts.slice() }; return; }
+          for (var n = 1; n <= Math.min(Math.floor(c[i].qty), maxN); n++) {
+            var g = n * c[i].cubeG; if (total + g > rng[1]) break;
+            counts[i] = n; rec(i + 1, total + g, cost + Math.abs(g - roles[i].share * target));
+          }
+        })(0, 0, 0);
+        if (!best) return;
+        var score = vi ? 1 : 0, total = 0;
+        c.forEach(function (l, k) { var d = evals[l.id].days; if (d != null && d <= 3) score += 3; total += best.counts[k] * l.cubeG; });
+        var name = c.map(function (l) { return l.name; }).join(' + ');
+        if ((o.recent || []).indexOf(name) >= 0) score -= 5;
+        score -= best.cost / 100;
+        var heat = roles.some(function (r) { return r.cat === 'meat'; });
+        out.push({ score: score, keyIdx: Math.max(0, roles.map(function (r) { return r.cat; }).indexOf('meat')), recipe: {
+          id: 'cmp-' + slot + '-' + c.map(function (l) { return l.id; }).join('-'), name: name, slot: slot, minutes: 10, source: 'compose', totalG: total,
+          dishes: c.map(function (l, k) { return { role: roles[k].role, name: l.name, g: best.counts[k] * l.cubeG }; }),
+          ingredients: c.map(function (l, k) { return { label: l.name, lotId: l.id, match: [l.name], amount: best.counts[k] + '개 (' + (best.counts[k] * l.cubeG) + 'g)', count: best.counts[k] }; }),
+          steps: ['냉동 큐브를 꺼내 냄비나 전자레인지에서 속까지 데운다.' + (heat ? ' 고기·생선 큐브는 중심까지 충분히 다시 가열한다(중심온도 75℃ 1분 이상).' : ''),
+            slot === '점심' ? '밥·국·고기·야채(·반찬)를 식판에 나눠 담는다.' : slot === '저녁' ? '모두 한 그릇에 담아 섞는다.' : '한 그릇에 담는다.',
+            '식힌 뒤 온도를 확인하고 먹인다. 해동한 큐브는 다시 얼리지 않는다.'] } });
+      });
     });
     out.sort(function (a, b) { return b.score - a.score; });
-    var keyIdx = Math.max(0, roles.map(function (r) { return r.cat; }).indexOf('meat'));
     var seen = {}, res = [];
-    out.forEach(function (x) { var k = x.recipe.ingredients[keyIdx].lotId; if (!seen[k] && res.length < (o.limit || 3)) { seen[k] = 1; res.push(x.recipe); } });
+    out.forEach(function (x) { var k = x.recipe.ingredients[x.keyIdx].lotId; if (!seen[k] && res.length < (o.limit || 3)) { seen[k] = 1; res.push(x.recipe); } });
     return res;
   }
 
@@ -531,7 +543,7 @@
     var sl = opts.slot && MEAL_PLAN.slots[opts.slot];
     if (sl) {
       L.push('- 끼니: ' + opts.slot + ' — ' + sl.label + ' (' + sl.rule + ')');
-      L.push('- 한 끼 총 분량은 ' + MEAL_PLAN.min + '~' + MEAL_PLAN.max + MEAL_PLAN.unit + '. 재료 amount는 g 단위 숫자로 쓰고 totalG에 합계를 적으세요.');
+      if (opts.slot !== '간식') L.push('- 한 끼 총 분량은 ' + MEAL_PLAN.min + '~' + MEAL_PLAN.max + MEAL_PLAN.unit + '. 재료 amount는 g 단위 숫자로 쓰고 totalG에 합계를 적으세요.');
       if (opts.slot === '점심') L.push('- 점심은 dishes에 밥·국·고기·야채 네 가지를 각각 적으세요(role: 밥|국|고기|야채). 고기는 소고기·돼지고기·생선 중 하나만 쓰세요.');
       if (opts.slot === '아침') L.push('- 아침은 오트밀을 기본으로 하세요(오트밀이 [허용 재료]에 있을 때만).');
       if (opts.slot === '저녁') L.push('- 저녁은 한 그릇에 담기는 요리로 제안하세요.');

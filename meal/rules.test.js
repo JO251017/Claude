@@ -330,3 +330,27 @@ function t2() {
     assert.deepStrictEqual(R.composeGaps('아침', lots, ev), ['오트밀 큐브']);
   });
 })();
+
+// ---- 메뉴 구성(뿐이 책 구성 방식 참고): 반찬 선택 역할·간식 끼니 ----
+(function () {
+  const mk = (id, name, cubeG, qty, cat) => lot({ id, name, cubeG, qty, unit: '개', location: 'freezer', expiry: '2026-12-14', kind: 'base', cat });
+  const lots = [mk('g1', '진밥 소분', 70, 8, 'grain'), mk('s1', '육수 큐브', 30, 10, 'soup'), mk('m1', '소고기 큐브', 20, 10, 'meat'), mk('v1', '애호박 큐브', 20, 10, 'veg')];
+  const ev = (ls) => Object.fromEntries(ls.map(l => [l.id, R.evaluateLot(l, base)]));
+  t('반찬 큐브가 없어도 점심은 조합된다(반찬은 선택 역할)', () => {
+    const r = R.composeMenus('점심', lots, ev(lots), {}); assert.strictEqual(r.length, 1);
+    assert.deepStrictEqual(r[0].dishes.map(d => d.role), ['밥', '국', '고기', '야채']);
+    assert.deepStrictEqual(R.composeGaps('점심', lots, ev(lots)), []);
+  });
+  t('반찬 큐브가 있으면 점심 식판에 함께 담고 200~220g를 지킨다', () => {
+    const ls = lots.concat([mk('d1', '달걀찜 큐브', 30, 6, 'side')]); const r = R.composeMenus('점심', ls, ev(ls), { limit: 5 });
+    const withSide = r.find(m => m.dishes.some(d => d.role === '반찬')); assert(withSide, JSON.stringify(r.map(m => m.name)));
+    assert(withSide.totalG >= 200 && withSide.totalG <= 220);
+  });
+  t('간식 끼니: 과일·간식 큐브 1개, 분량 범위 없음', () => {
+    const ls = [mk('f1', '바나나 큐브', 30, 5, 'fruit'), mk('k1', '고구마 간식 큐브', 40, 5, 'snack')]; const r = R.composeMenus('간식', ls, ev(ls), {});
+    assert(r.length >= 1 && r[0].ingredients.length === 1 && r[0].ingredients[0].count === 1);
+    assert.strictEqual(R.evaluateRecipe(r[0], ls, ev(ls), Object.assign({}, base, { tried: [{ name: '바나나', status: 'tried' }, { name: '고구마', status: 'tried' }] })).state, 'ok');
+    assert.deepStrictEqual(R.composeGaps('간식', [], {}), ['간식·과일 큐브']);
+  });
+  t('종류 추정: 반찬·간식', () => { assert.strictEqual(R.guessCat('달걀찜 큐브'), 'side'); assert.strictEqual(R.guessCat('고구마 간식 큐브'), 'snack'); assert.strictEqual(R.guessCat('소고기 큐브'), 'meat'); });
+})();
