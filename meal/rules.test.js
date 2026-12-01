@@ -354,3 +354,21 @@ function t2() {
   });
   t('종류 추정: 반찬·간식', () => { assert.strictEqual(R.guessCat('달걀찜 큐브'), 'side'); assert.strictEqual(R.guessCat('고구마 간식 큐브'), 'snack'); assert.strictEqual(R.guessCat('소고기 큐브'), 'meat'); });
 })();
+
+// ---- 질병관리청 권고: 직접 만든 큐브 냉동 1주일·냉장 24시간 ----
+(function () {
+  const c = Object.assign({}, base);
+  const mk = (o) => lot(Object.assign({ name: '소고기 큐브', kind: 'base', location: 'freezer', purchaseDate: '2026-11-25', expiry: '2026-12-20', cubeG: 20 }, o));
+  t('냉동 큐브 7일 이내는 정상, 8일부터 쓸 때 확인', () => {
+    assert.strictEqual(R.evaluateLot(mk({ purchaseDate: '2026-11-23' }), c).state, 'ok');   // 7일
+    const e = R.evaluateLot(mk({ purchaseDate: '2026-11-22' }), c);                         // 8일
+    assert.strictEqual(e.state, 'check'); assert(e.reasons.some(r => r.code === 'cube-age' && r.src === 'kdcaStorage'));
+  });
+  t('냉장 큐브는 1일 넘으면 확인, 확인한 날에는 다시 묻지 않음, 사용자가 정한 기한이 더 우선하는 경우 제외', () => {
+    assert.strictEqual(R.evaluateLot(mk({ location: 'fridge', purchaseDate: '2026-11-29' }), c).state, 'ok');   // 1일
+    assert.strictEqual(R.evaluateLot(mk({ location: 'fridge', purchaseDate: '2026-11-28' }), c).state, 'check'); // 2일
+    assert.strictEqual(R.evaluateLot(mk({ purchaseDate: '2026-11-10', checkedOn: today }), c).state, 'ok');
+    assert.strictEqual(R.evaluateLot(mk({ purchaseDate: '2026-11-10', expiry: '2026-11-20' }), c).state, 'exclude');
+  });
+  t('만든 날이 없는 재고는 이 규칙을 적용하지 않음', () => assert.strictEqual(R.evaluateLot(lot({ kind: 'base', location: 'freezer', purchaseDate: '' }), c).state, 'ok'));
+})();

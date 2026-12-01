@@ -543,10 +543,13 @@
     });
     return Object.keys(m).map(function (k) { return m[k]; }).sort(function (a, b) { return b.n - a.n || ((b.l.purchaseDate || '') > (a.l.purchaseDate || '') ? 1 : -1); });
   }
+  // 질병관리청 권고: 조리한 이유식은 냉동 1주일·냉장 24시간 이내. 이를 넘기는 기간은 기본값으로 쓰지 않는다.
+  function limitDays(loc) { return loc === 'fridge' ? 1 : loc === 'room' ? 999 : 7; }
+  function capDays(n, loc) { return Math.min(n || 0, limitDays(loc)); }
   function daysOf(l) { return (S.settings.baseDays || {})[R.normalizeName(l.name)] || ((l.purchaseDate && l.expiry) ? R.daysBetween(l.purchaseDate, l.expiry) : 0); }
   function defaultDaysFor(cat) {
     var l = S.lots.filter(function (x) { return x.kind === 'base' && R.catOf(x) === cat && daysOf(x) > 0; }).sort(function (a, b) { return (b.purchaseDate || '') > (a.purchaseDate || '') ? 1 : -1; })[0];
-    return l ? daysOf(l) : '';
+    return l ? Math.min(daysOf(l), 7) : 7;
   }
   // 저장 공통 처리: 항목 만들기/고치기, 이름별 기간 기억, 금기 경고
   function saveBase(edit, f, n) {
@@ -561,8 +564,9 @@
     if (nl) { var hit = R.evaluateLot(nl, ctx()).reasons.filter(function (r) { return r.code === 'restriction'; }); if (hit.length) restrictionAlert(nl, hit); }
   }
   function quickAddBase(l, n) {
-    saveBase(null, { name: l.name, qty: n, cat: R.catOf(l), cubeG: l.cubeG, location: l.location || 'freezer', purchaseDate: today() }, daysOf(l));
-    toast(l.name + ' ' + n + '개를 넣었어요');
+    var loc = l.location || 'freezer', d = capDays(daysOf(l), loc), cut = daysOf(l) > d;
+    saveBase(null, { name: l.name, qty: n, cat: R.catOf(l), cubeG: l.cubeG, location: loc, purchaseDate: today() }, d);
+    toast(l.name + ' ' + n + '개를 넣었어요' + (cut ? ' (기간은 질병관리청 권고에 맞춰 ' + d + '일로)' : ''));
   }
   // 숫자 칩: 눌러서 입력칸을 채운다(직접 입력도 가능)
   function numChips(values, input, unit) {
@@ -592,7 +596,7 @@
         freq.forEach(function (e) {
           var l = e.l, hint = l.madeQty || 10, opts = [];
           [hint, 5, 10, 15].forEach(function (v) { if (opts.indexOf(v) < 0 && opts.length < 3) opts.push(v); });
-          ul.appendChild(h('li', null, h('div', { class: 'row between' }, h('div', { class: 'grow' }, h('strong', null, l.name), h('div', { class: 'small muted' }, l.cubeG + 'g · ' + daysOf(l) + '일 · ' + e.n + '번 만듦')),
+          ul.appendChild(h('li', null, h('div', { class: 'row between' }, h('div', { class: 'grow' }, h('strong', null, l.name), h('div', { class: 'small muted' }, l.cubeG + 'g · ' + capDays(daysOf(l), l.location) + '일 · ' + e.n + '번 만듦')),
             h('div', { class: 'row', style: 'gap:6px' }, opts.map(function (v) { return btn(v + '개', 'small', function () { s.close(); quickAddBase(l, v); }, { 'aria-label': l.name + ' ' + v + '개 바로 추가' }); })))));
         });
         b.appendChild(h('div', { class: 'field' }, h('div', { class: 'label' }, '자주 만드는 베이스 — 개수를 누르면 바로 추가'), ul));
@@ -612,17 +616,25 @@
       }
       function pickPreset(p) {
         name.value = presetName(p); gram.value = BASE_G[cat] || gram.value; gchips.redraw();
-        var d = (S.settings.baseDays || {})[R.normalizeName(name.value)] || defaultDaysFor(cat); if (d) days.value = d; dchips.redraw();
+        var d = (S.settings.baseDays || {})[R.normalizeName(name.value)] || defaultDaysFor(cat); if (d) days.value = capDays(d, loc.value); dchips.redraw(); refreshLimit();
         drawPresets(); qty.focus();
       }
-      var gchips = numChips([10, 20, 30, 50, 70], gram, 'g'), qchips = numChips([5, 10, 15, 20], qty, '개'), dchips = numChips([7, 14, 21, 30], days, '일');
+      var limitNote = h('div', { class: 'small muted', style: 'margin-top:6px' });
+      function refreshLimit() {
+        var n = parseInt(days.value, 10), lim = limitDays(loc.value);
+        var over = n > lim;
+        limitNote.style.color = over ? 'var(--danger)' : '';
+        limitNote.textContent = over ? '질병관리청은 조리한 이유식을 ' + (loc.value === 'fridge' ? '냉장 24시간' : '냉동 1주일') + ' 이내에 먹도록 권해요. 이 기간을 넘기면 "쓸 때 확인"이 떠요.' : '질병관리청 권고: 조리한 이유식은 냉동 1주일·냉장 24시간 이내.';
+      }
+      var gchips = numChips([10, 20, 30, 50, 70], gram, 'g'), qchips = numChips([5, 10, 15, 20], qty, '개'), dchips = numChips([1, 3, 5, 7], days, '일');
+      days.addEventListener('input', refreshLimit); loc.addEventListener('change', refreshLimit); setTimeout(refreshLimit, 0);
       name.addEventListener('input', function () { if (!catTouched && name.value.trim()) { cat = R.guessCat(name.value); drawCat(); } else drawPresets(); });
       drawCat();
       b.appendChild(h('div', { class: 'field' }, h('div', { class: 'label' }, '종류'), catBox, presetBox));
       b.appendChild(field('이름', name));
       b.appendChild(h('div', { class: 'field' }, h('div', { class: 'label' }, '1개당 g'), gchips));
       b.appendChild(h('div', { class: 'field' }, h('div', { class: 'label' }, '개수'), qchips));
-      b.appendChild(h('div', { class: 'field' }, h('div', { class: 'label' }, '먹일 수 있는 기간 (내가 정한 기준, 공식 수치 아님)'), dchips));
+      b.appendChild(h('div', { class: 'field' }, h('div', { class: 'label' }, '먹일 수 있는 기간 (내가 정하는 기준)'), dchips, limitNote));
       b.appendChild(h('details', edit ? { open: 'open' } : null, h('summary', { class: 'small' }, '만든 날 · 보관 위치 (보통 오늘·냉동)'), h('div', { class: 'two' }, field('만든 날', made), field('보관 위치', loc))));
       b.appendChild(h('div', { class: 'btn-row' }, btn('닫기', '', s.close), btn(edit ? '저장' : '재고에 넣기', 'primary', function () {
         var nm = name.value.trim(), q = parseInt(qty.value, 10), g = parseInt(gram.value, 10), n = parseInt(days.value, 10);
@@ -984,7 +996,7 @@
       st.lots.forEach(function (l) { if (l.id !== id) return; l.qty = Math.max(0, Math.round((l.qty + d) * 10) / 10); if (l.qty <= 0) { l.qty = 0; l.status = 'used'; } });
     });
   }
-  function remakeOf(l) { return { name: l.name, cat: R.catOf(l), cubeG: l.cubeG, location: l.location, days: (S.settings.baseDays || {})[R.normalizeName(l.name)] || (l.purchaseDate && l.expiry ? R.daysBetween(l.purchaseDate, l.expiry) : '') }; }
+  function remakeOf(l) { var d = (S.settings.baseDays || {})[R.normalizeName(l.name)] || (l.purchaseDate && l.expiry ? R.daysBetween(l.purchaseDate, l.expiry) : ''); return { name: l.name, cat: R.catOf(l), cubeG: l.cubeG, location: l.location, days: d ? capDays(d, l.location) : '' }; }
   // 왼쪽으로 밀면 "다 씀·폐기·또 만듦"이 나온다. 탭하면 수정.
   var SWIPE_W = 196;
   function lotRow(l, e) {
@@ -1009,7 +1021,7 @@
     row.appendChild(h('button', { type: 'button', class: 'lot', style: 'min-height:48px;align-items:center', onclick: function () { if (open) { open = false; pos(0); } else lotSheet(l.id); } },
       h('div', { class: 'grow' }, h('strong', { class: 'ellipsis' }, l.name),
         h('div', { class: 'small muted' }, [l.cubeG ? l.cubeG + 'g' : '', LOC[l.location] || '', e.expiryDate ? expLabel(e.days) : '기한 미입력'].filter(Boolean).join(' · ')),
-        e.state !== 'ok' && e.state !== 'check' && e.reasons.length ? h('div', { class: 'reasons ' + (e.state === 'exclude' ? 'bad' : '') }, e.reasons.filter(function (r) { return r.level !== 'info'; }).slice(0, 1).map(function (r) { return r.text; }).join('')) : null)));
+        (e.state !== 'ok' && e.state !== 'check' && e.reasons.length) || e.reasons.some(function (r) { return r.code === 'cube-age'; }) ? h('div', { class: 'reasons ' + (e.state === 'exclude' ? 'bad' : '') }, e.reasons.filter(function (r) { return r.level !== 'info'; }).slice(0, 1).map(function (r) { return r.text; }).join('')) : null)));
     row.appendChild(h('div', { class: 'stepper' }, btn('−', 'small', function () { stepLot(l.id, -1); }, { 'aria-label': l.name + ' 1개 줄이기' }), h('span', { class: 'qty' }, fmtQty(l)), btn('+', 'small', function () { stepLot(l.id, 1); }, { 'aria-label': l.name + ' 1개 늘리기' })));
     return li;
   }

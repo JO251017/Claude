@@ -81,6 +81,11 @@
       url: 'http://www.gumi.go.kr/health/contents.do?mid=0310030000',
       date: '게시일 확인 필요 · 보관온도 냉장 4℃ 기준'
     },
+    kdcaStorage: {
+      org: '질병관리청 국가건강정보포털', title: '식이영양(영유아) — 조리한 이유식은 냉장 24시간·냉동 1주일 이내, 1회분씩 소분, 해동한 것 재냉동 금지, 남은 것 재사용 금지',
+      url: 'https://health.kdca.go.kr/healthinfo/biz/health/gnrlzHealthInfo/gnrlzHealthInfo/gnrlzHealthInfoView.do?cntnts_sn=5212',
+      date: '2020-05-14 게시 · 2026-12-01 확인'
+    },
     mfdsFridge: {
       org: '식품의약품안전처 식품안전나라', title: '음식점 식중독 예방 — 냉장·냉동 보관(냉장 4℃ 이하, 냉동 -18℃ 이하, 내부 온도계 설치)',
       url: 'https://www.foodsafetykorea.go.kr/portalmobile/content/detail.do?bbs_no=bbs427&ntctxt_no=1069310',
@@ -90,6 +95,9 @@
 
   // 규칙 목록(화면 표시용). type: 공식 권고 / 제품 표시 / 제도 / 개별 판단 / 앱 보수 규칙
   var RULES = [
+    { id: 'cube-storage', type: '공식 권고', src: 'kdcaStorage',
+      text: '조리한 이유식(재료 포함)은 가능한 빨리 먹이고, 냉장 보관은 24시간 이내, 냉동 보관은 1주일 이내에 먹는 것이 좋다. 냉동할 때는 조리 날짜를 적고 1회분씩 나누며, 한 번 해동한 것은 다시 얼리지 않고 남은 것은 재사용하지 않는다.',
+      app: '베이스를 만든 지 냉동 7일(냉장 1일)이 넘으면 "쓸 때 확인"으로 표시해요. 먹일 수 있는 기간은 보호자가 정하지만 이 권고를 넘기면 경고해요.' },
     { id: 'new-food', type: '공식 권고', src: 'kdcaWeaning',
       text: '새 음식은 한 번에 한 가지씩 주고, 시작한 뒤 약 3~7일간 알레르기 반응 등을 관찰한다.',
       app: '관찰 기간(기본 3일) 중에는 다른 새 식품이 든 메뉴를 추천하지 않고, 새 식품이 2가지 이상 든 메뉴도 보류한다.' },
@@ -340,6 +348,11 @@
       // 알레르기·금기가 등록돼 있거나 엄격 모드면 라벨 확인 전에는 추천하지 않는다. 아니면 쓸 때 확인한다.
       if (restricted || ctx.labelMode === 'strict') add('hold', 'label', '가공식품 — 라벨(원재료·알레르기 표시) 확인 필요', 'mfdsLabel');
       else chk('label', '가공식품 — 쓰기 전에 원재료·알레르기 표시를 확인하세요', 'mfdsLabel');
+    }
+    // 직접 만든 큐브: 질병관리청 권고(냉동 1주일, 냉장 24시간)를 넘긴 경우
+    if (lot.kind === 'base' && lot.purchaseDate && (lot.location === 'freezer' || lot.location === 'fridge')) {
+      var made = daysBetween(lot.purchaseDate, ctx.today), lim = lot.location === 'freezer' ? 7 : 1;
+      if (made > lim) chk('cube-age', '만든 지 ' + made + '일 — 질병관리청은 ' + (lot.location === 'freezer' ? '냉동 1주일' : '냉장 24시간') + ' 이내 섭취를 권해요', 'kdcaStorage');
     }
     if (!lot.expiry && !lot.useBy && !est) chk('no-date', '쓰기 전에 포장의 소비기한이 지나지 않았는지 확인하세요', 'mfdsExpiry');
     else if (lot.openedDate && !lot.useBy) chk('open-unknown', '개봉한 식품 — 쓰기 전에 포장 안내의 사용기한을 확인하세요');

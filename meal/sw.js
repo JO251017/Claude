@@ -1,5 +1,5 @@
 // 오프라인용 앱 셸 캐시. 데이터는 기기 저장소(localStorage)에 있어 오프라인에서도 조회된다.
-const CACHE = 'babymeal-shell-v5';
+const CACHE = 'babymeal-shell-v6';
 const SHELL = ['./', './index.html', './style.css', './rules.js', './recipes.js', './app.js',
   './manifest.webmanifest', './icons/icon.svg', './icons/icon-192.png', './icons/icon-512.png', './icons/icon-180.png'];
 
