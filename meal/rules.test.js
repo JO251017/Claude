@@ -372,3 +372,8 @@ function t2() {
   });
   t('만든 날이 없는 재고는 이 규칙을 적용하지 않음', () => assert.strictEqual(R.evaluateLot(lot({ kind: 'base', location: 'freezer', purchaseDate: '' }), c).state, 'ok'));
 })();
+
+t('종류 추정: 건더기 든 국은 국물, 국수는 곡류, 고기 이름은 고기', () => {
+  assert.strictEqual(R.guessCat('소고기무국 큐브'), 'soup'); assert.strictEqual(R.guessCat('미역국'), 'soup'); assert.strictEqual(R.guessCat('닭곰탕 소분'), 'soup');
+  assert.strictEqual(R.guessCat('쌀국수'), 'grain'); assert.strictEqual(R.guessCat('소고기 큐브'), 'meat'); assert.strictEqual(R.guessCat('무 큐브'), 'veg');
+});

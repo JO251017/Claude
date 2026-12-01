@@ -409,6 +409,7 @@
     var n = String(name || '');
     if (/육수|국물|사골|멸치|다시/.test(n)) return 'soup';
     if (/오트밀|귀리|진밥|죽|밥|쌀|국수|미음/.test(n)) return 'grain';
+    if (/(국|탕)( |$)/.test(n.replace(/큐브|소분/g,'').trim() + ' ')) return 'soup';   // 소고기무국·미역국처럼 건더기가 든 국
     if (/간식|쿠키|팬케이크|핑거|떡/.test(n)) return 'snack';
     if (/반찬|무침|나물|찜|조림/.test(n)) return 'side';
     if (/소고기|쇠고기|돼지|생선|대구|명태|가자미|연어|조기|닭|고기|달걀|계란|두부/.test(n)) return 'meat';
