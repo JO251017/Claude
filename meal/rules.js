@@ -544,6 +544,49 @@
     return res;
   }
 
+  // ---------- 화이트보드 사진 정리 ----------
+  // 소분한 큐브 목록을 적은 화이트보드 사진을 AI가 읽은 결과(JSON)를 검사·정리하고, 현재 재고와 맞춰 본다.
+  function boardKey(name) { return normalizeName(String(name || '').replace(/큐브|소분/g, '')); }
+  function buildBoardPrompt() {
+    return [
+      '이 사진은 냉동실에 소분해 둔 큐브 목록을 적은 화이트보드입니다. 적힌 항목을 줄마다 읽어 JSON 하나로만 답하세요(설명 금지).',
+      '형식: {"items":[{"name":"소고기","qty":10,"cubeG":20,"made":"2026-12-01","loc":"freezer","sure":true}],"unreadable":["읽지 못한 줄"]}',
+      '- name: 적힌 재료·베이스 이름(예: 소고기, 애호박, 진밥, 육수). 이름만 쓰고 개수·날짜는 name에 넣지 마세요.',
+      '- qty: 큐브 개수. 숫자로 적혀 있으면 그 값, 막대·점·바를 정(正)자로 센 표시면 센 값. 알 수 없으면 null.',
+      '- cubeG: 1개당 g이 적혀 있을 때만(예: 20g → 20). 없으면 null.',
+      '- made: 소분한 날짜가 적혀 있을 때만 YYYY-MM-DD. 연도가 없거나 불확실하면 null.',
+      '- loc: 냉동/냉장 표시가 있을 때만 freezer 또는 fridge. 없으면 null.',
+      '- sure: 글씨가 흐리거나 확실하지 않으면 false.',
+      '- 취소선이 그어진 항목, 목록이 아닌 낙서는 제외하세요. 보이지 않는 글자는 추측하지 마세요.',
+      '- 사람 이름·주소·전화번호 등 개인정보는 읽지도 출력하지도 마세요.'
+    ].join('\n');
+  }
+  function normalizeBoardItems(data, today) {
+    var items = data && Array.isArray(data.items) ? data.items : [], out = [], idx = {};
+    items.forEach(function (it) {
+      var name = String((it && it.name) || '').replace(/\s+/g, ' ').trim().slice(0, 30);
+      if (!name) return;
+      var qty = Math.round(Number(it.qty)), g = Number(it.cubeG), made = parseYmd(String(it.made || ''));
+      var madeIso = made ? ymd(made) : '';
+      if (madeIso && (madeIso > today || daysBetween(madeIso, today) > 60)) madeIso = '';
+      var row = { name: name, key: boardKey(name), qty: qty > 0 && qty <= 99 ? qty : 0, cubeG: g >= 1 && g <= 500 ? Math.round(g) : null, made: madeIso,
+        loc: ['freezer', 'fridge', 'room'].indexOf(it.loc) >= 0 ? it.loc : null, sure: it.sure !== false && qty > 0 && qty <= 99 };
+      if (!row.key) return;
+      if (idx[row.key] != null) { var o = out[idx[row.key]]; o.qty += row.qty; o.sure = o.sure && row.sure; return; }  // 같은 재료가 두 줄이면 합친다
+      idx[row.key] = out.length; out.push(row);
+    });
+    return out;
+  }
+  // 현재 재고(활성 항목)와 맞춰 본다. mode: new(없던 것) / adjust(개수가 다름) / same. missing: 재고에는 있는데 보드에 없는 것
+  function reconcileBoard(rows, lots) {
+    var have = {}, names = {};
+    lots.forEach(function (l) { var k = boardKey(l.name); have[k] = (have[k] || 0) + l.qty; names[k] = names[k] || l.name; });
+    var seen = {};
+    var mapped = rows.map(function (r) { seen[r.key] = 1; var h = have[r.key] || 0; return Object.assign({}, r, { have: h, mode: !h ? 'new' : (r.qty === h ? 'same' : 'adjust') }); });
+    var missing = Object.keys(have).filter(function (k) { return !seen[k] && have[k] > 0; }).map(function (k) { return { key: k, name: names[k], qty: have[k] }; });
+    return { rows: mapped, missing: missing };
+  }
+
   // ---------- 외부 AI 프롬프트 / 답변 ----------
   function buildRecipePrompt(opts) {
     // opts: {ageMonths, textureLabel, allowed:[{code,name,qty,unit,location,days}], triedNames, recent:[], count, maxMinutes}
@@ -773,7 +816,7 @@
     normalizeName: normalizeName, detectAllergens: detectAllergens, checkText: checkText, scanRecipeText: scanRecipeText,
     evaluateLot: evaluateLot, estimateShelf: estimateShelf, parseLooseDate: parseLooseDate, isProduce: isProduce, recordShelf: recordShelf, learnedShelf: learnedShelf, SHELF: SHELF, evaluateRecipe: evaluateRecipe, effectiveExpiry: effectiveExpiry, foodTried: foodTried,
     GUIDE: GUIDE, GUIDE_TOPICS: GUIDE_TOPICS, guideFor: guideFor, sizeHintFor: sizeHintFor, TEXTURE_WORDS: TEXTURE_WORDS,
-    buildRecipePrompt: buildRecipePrompt, extractJson: extractJson, parseAiAnswer: parseAiAnswer, restrictionLabel: restrictionLabel
+    buildRecipePrompt: buildRecipePrompt, boardKey: boardKey, buildBoardPrompt: buildBoardPrompt, normalizeBoardItems: normalizeBoardItems, reconcileBoard: reconcileBoard, extractJson: extractJson, parseAiAnswer: parseAiAnswer, restrictionLabel: restrictionLabel
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.Rules = api;

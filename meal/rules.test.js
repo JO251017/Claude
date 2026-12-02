@@ -377,3 +377,32 @@ t('종류 추정: 건더기 든 국은 국물, 국수는 곡류, 고기 이름�
   assert.strictEqual(R.guessCat('소고기무국 큐브'), 'soup'); assert.strictEqual(R.guessCat('미역국'), 'soup'); assert.strictEqual(R.guessCat('닭곰탕 소분'), 'soup');
   assert.strictEqual(R.guessCat('쌀국수'), 'grain'); assert.strictEqual(R.guessCat('소고기 큐브'), 'meat'); assert.strictEqual(R.guessCat('무 큐브'), 'veg');
 });
+
+// ---- 화이트보드 사진 정리 ----
+(function () {
+  t('보드 결과 정리: 이름·개수·g·날짜 검사, 같은 재료 합침, 이상한 값은 불확실 처리', () => {
+    const rows = R.normalizeBoardItems({ items: [
+      { name: ' 소고기 ', qty: 10, cubeG: 20, made: '2026-11-29', loc: 'freezer', sure: true },
+      { name: '소고기 큐브', qty: 2 },                              // 같은 재료 → 합침
+      { name: '애호박', qty: null },                                  // 개수 모름 → 불확실
+      { name: '진밥', qty: 200, made: '2099-01-01', cubeG: 9999, loc: 'garage' }, // 범위 밖 값은 버림
+      { name: '', qty: 3 }, { name: '육수', qty: 4, made: '2026-01-01' }   // 이름 없음 제외 / 60일 넘은 날짜는 버림
+    ] }, today);
+    assert.deepStrictEqual(rows.map(r => [r.name, r.qty]), [['소고기', 12], ['애호박', 0], ['진밥', 0], ['육수', 4]]);
+    assert.strictEqual(rows[0].made, '2026-11-29'); assert.strictEqual(rows[0].cubeG, 20); assert.strictEqual(rows[0].sure, true);
+    assert.strictEqual(rows[1].sure, false); assert.strictEqual(rows[2].made, ''); assert.strictEqual(rows[2].cubeG, null); assert.strictEqual(rows[2].loc, null); assert.strictEqual(rows[2].sure, false);
+    assert.strictEqual(rows[3].made, '');
+    assert.deepStrictEqual(R.normalizeBoardItems(null, today), []); assert.deepStrictEqual(R.normalizeBoardItems({ items: 'x' }, today), []);
+  });
+  t('재고와 맞춰 보기: 새 항목·개수 맞춤·같음·보드에 없는 재고', () => {
+    const lots = [lot({ id: 'a', name: '소고기 큐브', qty: 6 }), lot({ id: 'b', name: '소고기 큐브', qty: 4 }), lot({ id: 'c', name: '애호박 큐브', qty: 5 }), lot({ id: 'd', name: '육수 큐브', qty: 3 })];
+    const rows = R.normalizeBoardItems({ items: [{ name: '소고기', qty: 12 }, { name: '애호박', qty: 5 }, { name: '진밥', qty: 8 }] }, today);
+    const r = R.reconcileBoard(rows, lots);
+    assert.deepStrictEqual(r.rows.map(x => [x.name, x.mode, x.have]), [['소고기', 'adjust', 10], ['애호박', 'same', 5], ['진밥', 'new', 0]]);
+    assert.deepStrictEqual(r.missing.map(m => [m.name, m.qty]), [['육수 큐브', 3]]);
+  });
+  t('보드 읽기 요청문: 형식·정(正)자·개인정보 금지', () => {
+    const p = R.buildBoardPrompt();
+    assert(/"items"/.test(p) && /정\(正\)자/.test(p) && /개인정보/.test(p) && /추측하지 마세요/.test(p));
+  });
+})();

@@ -26,6 +26,7 @@
     { id: 'stock', label: '재고', icon: '<rect x="5" y="2" width="14" height="20" rx="2"/><path d="M5 10h14M9 6v2M9 13v3"/>' }
   ];
 
+  var ICON_CAM = '<path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/>';
   var ICON_PLUS = '<path d="M12 5v14M5 12h14"/>', ICON_SET = '<path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/>';
 
   // ---------------- 상태 ----------------
@@ -36,7 +37,7 @@
       restrictions: [], restrictionsReviewed: false, tried: [], lots: [],
       candidates: [], plan: {}, logs: [], reactions: [], lastPrompt: null,
       temps: [], shelfHistory: {}, sync: { code: '', rev: 0, last: '', status: '' }, meta: { t: {}, del: {} }, createdAt: new Date().toISOString(),
-      settings: { groqKey: '', obsDays: 3, notify: false, lastNotified: '', tempEveryDays: 7, labelMode: 'easy', backupEveryDays: 7, lastBackup: '', backupSnooze: '', persisted: false, baseDays: {}, snack: false }
+      settings: { groqKey: '', obsDays: 3, notify: false, lastNotified: '', tempEveryDays: 7, labelMode: 'easy', backupEveryDays: 7, lastBackup: '', backupSnooze: '', persisted: false, baseDays: {}, snack: false, imgConsent: false }
     };
   }
   var S = load();
@@ -589,6 +590,7 @@
       var days = inp('number', pf.days || '', { min: '1', step: '1', inputmode: 'numeric', placeholder: '일', 'aria-label': '먹일 수 있는 기간(일)' });
       var loc = select([['freezer', '냉동'], ['fridge', '냉장'], ['room', '실온']], pf.location || 'freezer', { 'aria-label': '보관 위치' });
 
+      if (!edit && !prefill) b.appendChild(btn('화이트보드 사진으로 한꺼번에 정리', 'block', function () { s.close(); boardSheet(); }));
       // 1) 자주 만드는 베이스: 개수만 탭하면 바로 추가
       var freq = edit || prefill ? [] : frequentBases().filter(function (e) { return daysOf(e.l) > 0 && e.l.cubeG > 0; }).slice(0, 6);
       if (freq.length) {
@@ -651,6 +653,177 @@
       if (edit) b.appendChild(h('div', { class: 'btn-row' }, btn('또 만들기', '', function () { s.close(); baseSheet(remakeOf(edit)); }), btn('다 씀', '', function () { s.close(); mutate(function (st) { st.lots.forEach(function (l) { if (l.id === edit.id) l.status = 'used'; }); }); }),
         btn('폐기', '', function () { s.close(); mutate(function (st) { st.lots.forEach(function (l) { if (l.id === edit.id) l.status = 'discarded'; }); }); }),
         btn('삭제', '', function () { confirmSheet('삭제할까요?', edit.name + ' 기록을 완전히 지워요.', '삭제', function () { s.close(); mutate(function (st) { st.lots = st.lots.filter(function (x) { return x.id !== edit.id; }); }); }, true); })));
+    });
+  }
+
+  // ---------------- 화이트보드 사진으로 재고 정리 ----------------
+  // 소분한 큐브를 적어 둔 화이트보드를 찍으면 AI가 줄마다 읽고, 앱이 현재 재고와 맞춰 확인 화면을 보여 준다.
+  var GROQ_VISION_MODEL = 'qwen/qwen3.8-27b';
+  function imageToDataUrl(file, maxSide) {
+    return new Promise(function (resolve, reject) {
+      var url = URL.createObjectURL(file), img = new Image();
+      img.onload = function () {
+        URL.revokeObjectURL(url);
+        var sc = Math.min(1, maxSide / Math.max(img.width, img.height)), cv = document.createElement('canvas');
+        cv.width = Math.max(1, Math.round(img.width * sc)); cv.height = Math.max(1, Math.round(img.height * sc));
+        cv.getContext('2d').drawImage(img, 0, 0, cv.width, cv.height);
+        resolve(cv.toDataURL('image/jpeg', 0.85)); // 다시 인코딩하면 촬영 위치 등 EXIF가 빠진다
+      };
+      img.onerror = function () { URL.revokeObjectURL(url); reject(new Error('image')); };
+      img.src = url;
+    });
+  }
+  function readBoardPhotos(files) {
+    if (!S.settings.groqKey) return Promise.reject(new Error('nokey'));
+    return Promise.all(files.map(function (f) { return imageToDataUrl(f, 1600); })).then(function (urls) {
+      var ctl = new AbortController(), timer = setTimeout(function () { ctl.abort(); }, 45000);
+      return fetch('https://api.groq.com/openai/v1/chat/completions', {
+        method: 'POST', signal: ctl.signal, headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + S.settings.groqKey },
+        body: JSON.stringify({ model: GROQ_VISION_MODEL, temperature: 0, max_completion_tokens: 2000, response_format: { type: 'json_object' },
+          messages: [{ role: 'user', content: [{ type: 'text', text: R.buildBoardPrompt() }].concat(urls.map(function (u) { return { type: 'image_url', image_url: { url: u } }; })) }] })
+      }).then(function (res) {
+        clearTimeout(timer);
+        if (res.status === 429) throw new Error('rate');
+        if (res.status === 401 || res.status === 403) throw new Error('auth');
+        if (!res.ok) throw new Error('http');
+        return res.json();
+      });
+    }).then(function (data) {
+      var j = R.extractJson(data.choices && data.choices[0] && data.choices[0].message && data.choices[0].message.content);
+      if (!j) throw new Error('format');
+      return j;
+    });
+  }
+  function boardRowFrom(r) {
+    var cat = R.guessCat(r.name), loc = r.loc || 'freezer';
+    var nm = (r.mode === 'new' && /^(meat|veg|fruit)$/.test(cat) && !/큐브|소분/.test(r.name)) ? r.name + ' 큐브' : r.name;
+    var d = (S.settings.baseDays || {})[R.normalizeName(nm)] || defaultDaysFor(cat) || 7;
+    return { use: true, key: r.key, name: nm, qty: r.qty || (r.have || 1), cubeG: r.cubeG || BASE_G[cat] || 20, made: r.made || '', loc: loc, cat: cat, days: capDays(d, loc), sure: r.sure, mode: r.mode, have: r.have };
+  }
+  function restrictionAlertMany(lots) {
+    openSheet('알레르기·금기 경고', function (b, s) {
+      lots.forEach(function (x) { b.appendChild(h('div', { class: 'card danger' }, h('strong', null, x.lot.name), h('ul', { class: 'small' }, x.reasons.map(function (r) { return h('li', null, r.text); })))); });
+      b.appendChild(h('p', { class: 'small' }, '이 베이스는 식단 추천에서 빠지고 재고에 빨간 표시로 남아요. 원재료를 다시 확인하세요.'));
+      b.appendChild(btn('알겠어요', 'primary block', s.close));
+    });
+  }
+  // 확인 화면의 결과를 재고에 반영: 없던 것은 추가, 개수가 다르면 맞추고(줄이면 오래된 것부터), 보드에 없는 재고는 선택 시 다 씀 처리
+  function applyBoard(rows, retireKeys) {
+    var madeIds = [], t0 = today();
+    mutate(function (st) {
+      st.settings.baseDays = st.settings.baseDays || {};
+      rows.filter(function (r) { return r.use && r.name.trim() && r.qty > 0; }).forEach(function (r) {
+        var key = R.boardKey(r.name);
+        var act = st.lots.filter(function (l) { return l.kind !== 'raw' && l.status !== 'used' && l.status !== 'discarded' && l.qty > 0 && R.boardKey(l.name) === key; })
+          .sort(function (a, c) { return (a.purchaseDate || '') < (c.purchaseDate || '') ? -1 : 1; });
+        var have = act.reduce(function (n, l) { return n + l.qty; }, 0);
+        function add(q) {
+          var nm = r.name.trim(), m = r.made || t0, id = uid();
+          st.lots.push({ id: id, name: nm, brand: '', size: '', qty: q, unit: '개', cat: r.cat, cubeG: r.cubeG, location: r.loc, purchaseDate: m, expiry: R.addDays(m, r.days), expiryType: 'self', openedDate: '', useBy: '', thawDate: '', cookedDate: '', processed: false, labelChecked: false, allergens: R.detectAllergens(nm), mayContain: [], verified: true, status: 'active', kind: 'base', source: 'board', madeQty: q });
+          st.settings.baseDays[R.normalizeName(nm)] = r.days; madeIds.push(id);
+        }
+        if (!have) add(r.qty);
+        else if (r.qty > have) add(r.qty - have);
+        else if (r.qty < have) {
+          var cut = have - r.qty;
+          act.forEach(function (l) { if (cut <= 0) return; var d = Math.min(l.qty, cut); l.qty = Math.round((l.qty - d) * 10) / 10; cut -= d; if (l.qty <= 0) { l.qty = 0; l.status = 'used'; } });
+        }
+      });
+      (retireKeys || []).forEach(function (key) { st.lots.forEach(function (l) { if (l.kind !== 'raw' && l.status === 'active' && l.qty > 0 && R.boardKey(l.name) === key) { l.qty = 0; l.status = 'used'; } }); });
+    });
+    var c = ctx(), hits = S.lots.filter(function (l) { return madeIds.indexOf(l.id) >= 0; }).map(function (l) { return { lot: l, reasons: R.evaluateLot(l, c).reasons.filter(function (r) { return r.code === 'restriction'; }) }; }).filter(function (x) { return x.reasons.length; });
+    if (hits.length) restrictionAlertMany(hits);
+  }
+  function aiKeySheet() {
+    openSheet('AI 사진 읽기 설정', function (b, s) {
+      var key = inp('password', S.settings.groqKey || '', { placeholder: 'Groq API 키', 'aria-label': 'Groq API 키', autocomplete: 'off' });
+      b.appendChild(h('p', { class: 'small muted' }, '화이트보드 사진을 AI(Groq, 무료)가 읽을 때만 써요. console.groq.com에서 무료 키를 만들고, Data Controls에서 Zero Data Retention을 켜 두세요. 키는 가족 코드로 암호화돼 두 폰에 함께 저장돼서 한 번만 넣으면 돼요(가족 동기화를 켠 경우).'));
+      b.appendChild(field('Groq API 키', key));
+      b.appendChild(h('div', { class: 'btn-row' }, btn('저장', 'primary', function () { var v = key.value.trim(); s.close(); mutate(function (st) { st.settings.groqKey = v; }); toast(v ? '저장했어요' : '키를 지웠어요'); }),
+        S.settings.groqKey ? btn('키 삭제', '', function () { s.close(); mutate(function (st) { st.settings.groqKey = ''; }); toast('키를 지웠어요'); }) : null));
+    });
+  }
+  function boardSheet() {
+    openSheet('화이트보드로 재고 정리', function (b, s) {
+      var wrap = h('div', { class: 'stack' }); b.appendChild(wrap);
+      var files = [], rows = null, missing = [], retire = false, busy = false, status = '';
+      function setResult(json) {
+        var rec = R.reconcileBoard(R.normalizeBoardItems(json, today()), activeLots());
+        if (!rec.rows.length) { status = '목록을 찾지 못했어요. 글씨가 크게 나오도록 다시 찍어 보세요.'; return false; }
+        rows = rec.rows.map(boardRowFrom); missing = rec.missing; retire = false; return true;
+      }
+      function errText(e) { return { nokey: 'AI 키를 먼저 넣어 주세요', rate: '무료 한도에 걸렸어요. 1분 뒤 다시 시도하세요', auth: 'AI 키가 맞지 않아요', format: 'AI 답을 읽지 못했어요. 다시 시도하세요', image: '사진을 열 수 없어요' }[e && e.message] || '읽지 못했어요. 네트워크를 확인하고 다시 시도하세요'; }
+      function run() {
+        busy = true; status = '사진을 읽는 중… (10~30초)'; draw();
+        readBoardPhotos(files).then(function (json) { busy = false; status = ''; setResult(json); draw(); }, function (e) { busy = false; status = errText(e); draw(); });
+      }
+      function pick(input) {
+        var f = Array.prototype.slice.call(input.files, 0, 2); input.value = '';
+        if (!f.length) return;
+        files = f; status = '';
+        if (S.settings.groqKey && S.settings.imgConsent) run(); else draw();
+      }
+      function fileBtn(label, cls, capture, multiple) {
+        var inpEl = h('input', { type: 'file', accept: 'image/*', style: 'display:none', 'aria-label': label, onchange: function () { pick(inpEl); } });
+        if (capture) inpEl.setAttribute('capture', 'environment');
+        if (multiple) inpEl.multiple = true;
+        return h('label', { class: 'btn ' + cls }, label, inpEl);
+      }
+      function drawInput() {
+        wrap.appendChild(h('p', { class: 'small muted' }, '냉동실 소분 목록을 적은 화이트보드를 찍어 주세요(글씨가 크게, 2장까지). AI가 읽고 현재 재고와 맞춰 보여 줘요. 적용 전에 확인하실 수 있어요.'));
+        if (!S.settings.groqKey) {
+          var key = inp('password', '', { placeholder: 'Groq API 키 붙여넣기', 'aria-label': 'Groq API 키', autocomplete: 'off' });
+          wrap.appendChild(h('div', { class: 'card warn' }, h('strong', null, 'AI 키가 필요해요 (한 번만)'), h('p', { class: 'small' }, 'console.groq.com에서 무료 키를 만들어 붙여넣어 주세요. 가족 동기화를 켜 두면 다른 폰에도 함께 저장돼요.'), key,
+            h('div', { class: 'btn-row' }, btn('저장', 'primary', function () { var v = key.value.trim(); if (!v) { toast('키를 붙여넣어 주세요'); return; } S.settings.groqKey = v; save(); draw(); }))));
+        } else if (!S.settings.imgConsent) {
+          var cons = checkRow('사진이 Groq 서버로 전송되는 것에 동의해요 (한 번만 묻고, 화이트보드 외 개인 정보가 찍히지 않게 해요)', false, function () { S.settings.imgConsent = cons.input.checked; save(); if (files.length && S.settings.imgConsent) run(); });
+          wrap.appendChild(h('div', { class: 'card' }, cons.el));
+        }
+        wrap.appendChild(h('div', { class: 'stack' }, fileBtn('사진 찍기', 'primary block', true, false), fileBtn('앨범에서 고르기', 'block', false, true)));
+        if (files.length) {
+          var th = h('div', { class: 'row wrap' });
+          files.forEach(function (f) { var u = URL.createObjectURL(f); th.appendChild(h('img', { src: u, alt: '선택한 사진', style: 'width:96px;height:96px;object-fit:cover;border-radius:10px;border:1px solid var(--line)', onload: function () { URL.revokeObjectURL(u); } })); });
+          wrap.appendChild(th);
+          if (!busy && S.settings.groqKey && S.settings.imgConsent) wrap.appendChild(btn('다시 읽기', 'block', run));
+        }
+        if (status) wrap.appendChild(h('div', { class: 'card ' + (busy ? '' : 'warn'), role: 'status' }, status));
+        var ta = h('textarea', { rows: '4', placeholder: '외부 AI의 답(JSON)을 여기에 붙여넣기', 'aria-label': '외부 AI 답변' });
+        wrap.appendChild(h('details', null, h('summary', { class: 'small' }, 'AI 키 없이 읽기 (ChatGPT 등에 직접 사진 첨부)'),
+          h('p', { class: 'small muted' }, '1) 요청문을 복사해 AI 앱에 붙여넣고 사진을 첨부해요 2) 받은 답(JSON)을 아래에 붙여넣어요.'),
+          btn('요청문 복사', 'small', function () { copyText(R.buildBoardPrompt(), '요청문을 복사했어요'); }), h('div', { style: 'margin-top:8px' }, ta),
+          btn('답변 적용', 'block', function () { var j = R.extractJson(ta.value); if (!j) { toast('JSON을 읽지 못했어요'); return; } if (setResult(j)) draw(); else draw(); })));
+        wrap.appendChild(btn('직접 입력하러 가기', 'ghost block', function () { s.close(); baseSheet(); }));
+      }
+      function drawReview() {
+        var nNew = rows.filter(function (r) { return r.mode === 'new'; }).length, nAdj = rows.filter(function (r) { return r.mode === 'adjust'; }).length, nUnsure = rows.filter(function (r) { return !r.sure; }).length;
+        wrap.appendChild(h('p', { class: 'small' }, rows.length + '줄을 읽었어요 · 새 항목 ' + nNew + ' · 개수 맞춤 ' + nAdj + (nUnsure ? ' · 확인할 것 ' + nUnsure : '') + '. 틀린 곳만 고치고 적용을 누르세요.'));
+        var list = h('div', { class: 'stack' });
+        rows.forEach(function (r) {
+          var use = checkRow('', r.use, function () { r.use = use.input.checked; }); use.input.setAttribute('aria-label', r.name + ' 적용');
+          var name = inp('text', r.name, { 'aria-label': '이름', oninput: function () { r.name = name.value; } });
+          var qty = inp('number', r.qty, { min: '1', step: '1', inputmode: 'numeric', 'aria-label': r.name + ' 개수', style: 'max-width:84px', oninput: function () { r.qty = parseInt(qty.value, 10) || 0; } });
+          var cat = select(R.CATS.map(function (c) { return [c[0], c[1]]; }), r.cat, { 'aria-label': '종류', onchange: function () { r.cat = cat.value; } });
+          var gram = inp('number', r.cubeG, { min: '1', inputmode: 'numeric', 'aria-label': '1개당 g', oninput: function () { r.cubeG = parseInt(gram.value, 10) || r.cubeG; } });
+          var made = inp('date', r.made, { max: today(), 'aria-label': '만든 날', onchange: function () { r.made = made.value; } });
+          var days = inp('number', r.days, { min: '1', inputmode: 'numeric', 'aria-label': '먹일 수 있는 기간(일)', oninput: function () { r.days = parseInt(days.value, 10) || r.days; } });
+          var loc = select([['freezer', '냉동'], ['fridge', '냉장'], ['room', '실온']], r.loc, { 'aria-label': '보관 위치', onchange: function () { r.loc = loc.value; } });
+          var tag = r.mode === 'new' ? badge('ok', '새 항목') : r.mode === 'adjust' ? badge('hold', '개수 맞춤 ' + r.have + '→' + r.qty) : badge('', '그대로 ' + r.have + '개');
+          list.appendChild(h('div', { class: 'card' }, h('div', { class: 'row' }, use.el, h('div', { class: 'grow' }, name), qty),
+            h('div', { class: 'chips', style: 'margin:6px 0' }, tag, r.sure ? null : badge('hold', '확인하세요')),
+            r.mode === 'new' ? h('details', null, h('summary', { class: 'small' }, '자세히 (종류·g·만든 날·기간·위치)'), h('div', { class: 'two', style: 'margin-top:8px' }, field('종류', cat), field('1개당 g', gram)), h('div', { class: 'two' }, field('만든 날(비우면 오늘)', made), field('기간(일)', days)), field('보관 위치', loc)) : null));
+        });
+        wrap.appendChild(list);
+        if (missing.length) {
+          var rt = checkRow('보드에 없는 재고 ' + missing.length + '종은 다 쓴 것으로 정리 (' + missing.slice(0, 4).map(function (m) { return m.name; }).join(', ') + (missing.length > 4 ? ' 외' : '') + ')', retire, function () { retire = rt.input.checked; });
+          wrap.appendChild(h('div', { class: 'card' }, rt.el, h('p', { class: 'small muted' }, '보드가 전부일 때만 체크하세요. 체크하지 않으면 그대로 남아요.')));
+        }
+        wrap.appendChild(h('div', { class: 'btn-row' }, btn('다시 찍기', '', function () { rows = null; files = []; draw(); }), btn('재고에 적용', 'primary', function () {
+          if (!rows.some(function (r) { return r.use && r.name.trim() && r.qty > 0; })) { toast('적용할 줄이 없어요'); return; }
+          s.close(); applyBoard(rows, retire ? missing.map(function (m) { return m.key; }) : []); toast('재고에 정리했어요');
+        })));
+      }
+      function draw() { wrap.textContent = ''; if (rows) drawReview(); else drawInput(); }
+      draw();
     });
   }
 
@@ -1027,7 +1200,7 @@
   }
   function renderStock() {
     var evals = evalLots(), lots = activeLots();
-    screen.appendChild(head('재고', lots.length + '종', btn('+ 베이스', 'primary small', function () { baseSheet(); })));
+    screen.appendChild(head('재고', lots.length + '종', h('div', { class: 'row', style: 'gap:6px' }, iconBtn(ICON_CAM, '화이트보드 사진으로 정리', boardSheet), btn('+ 베이스', 'primary small', function () { baseSheet(); }))));
     screen.appendChild(tempLine());
     var counts = { hold: 0, soon: 0 };
     lots.forEach(function (l) { var e = evals[l.id]; if (e.state === 'hold') counts.hold++; if (e.soon || e.expired) counts.soon++; });
@@ -1184,6 +1357,7 @@
       iosRow('월령별 먹이는 방법', '', guideSheet),
       iosRow('안전 규칙·출처·안내', '', rulesSheet)]));
     screen.appendChild(iosGroup('데이터', [
+      iosRow('AI 사진 읽기(화이트보드)', S.settings.groqKey ? '키 있음' : '키 없음', aiKeySheet),
       iosRow('가족 동기화', S.sync && S.sync.code ? (S.sync.status === '동기화됨' && S.sync.last ? agoText(S.sync.last) : (S.sync.status || '연결됨')) : '꺼짐', syncSheet),
       iosRow('백업·복원', S.settings.lastBackup ? agoText(S.settings.lastBackup) : '백업 없음', backupSheet),
       iosRow('모든 데이터 삭제', '', function () { confirmSheet('모두 삭제할까요?', '프로필, 재고, 기록이 모두 지워지고 되돌릴 수 없어요. 먼저 백업을 내보내는 걸 권해요.', '삭제', function () { try { localStorage.removeItem(KEY); } catch (e) { /* 무시 */ } S = defaults(); render(); profileSheet(true); }, true); }, true)],
@@ -1451,7 +1625,7 @@
   function syncUrl() { return (S.sync && S.sync.url) || SYNC_URL; }
   function entitiesOf(st) {
     var m = {};
-    m['child'] = st.child; m['flags'] = { restrictionsReviewed: !!st.restrictionsReviewed }; m['basedays'] = (st.settings && st.settings.baseDays) || {};
+    m['child'] = st.child; m['flags'] = { restrictionsReviewed: !!st.restrictionsReviewed }; m['basedays'] = (st.settings && st.settings.baseDays) || {}; m['ai'] = { key: (st.settings && st.settings.groqKey) || '' };
     st.lots.forEach(function (l) { m['lot:' + l.id] = l; });
     Object.keys(st.plan || {}).forEach(function (d) { Object.keys(st.plan[d]).forEach(function (sl) { m['plan:' + d + '|' + sl] = st.plan[d][sl]; }); });
     st.restrictions.forEach(function (r) { m['res:' + r.id] = r; });
@@ -1507,6 +1681,7 @@
     S.child = Object.assign(defaults().child, ents['child'] || S.child);
     if (ents['flags']) S.restrictionsReviewed = !!ents['flags'].restrictionsReviewed;
     S.settings.baseDays = ents['basedays'] || S.settings.baseDays || {};
+    if (ents['ai']) S.settings.groqKey = ents['ai'].key || '';
     S.lots = order(S.lots, 'lot:', function (x) { return x.id; });
     S.restrictions = order(S.restrictions, 'res:', function (x) { return x.id; });
     S.tried = order(S.tried, 'tried:', function (x) { return R.normalizeName(x.name); });
