@@ -17,7 +17,7 @@ async function start() {
   let port;
   try { port = await listen(3000); } catch (e) { port = await listen(0); } // 3000번이 사용 중이면 빈 포트 사용
   const origin = `http://127.0.0.1:${port}`;
-  const win = new BrowserWindow({ width: 1280, height: 860, minWidth: 900, minHeight: 600, title: '포토스튜디오', webPreferences: { contextIsolation: true, sandbox: true } });
+  const win = new BrowserWindow({ width: 1280, height: 860, minWidth: 900, minHeight: 600, title: 'ANOR STUDIO.', webPreferences: { contextIsolation: true, sandbox: true } });
   win.loadURL(origin);
   win.webContents.setWindowOpenHandler(({ url }) => {
     if (url.startsWith(origin)) return { action: 'allow' };

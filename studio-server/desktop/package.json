@@ -11,7 +11,7 @@
   },
   "build": {
     "appId": "com.photostudio.server",
-    "productName": "PhotoStudioServer",
+    "productName": "ANOR Studio",
     "files": ["main.js", "app/**/*"],
     "publish": null,
     "mac": { "category": "public.app-category.business", "identity": null },

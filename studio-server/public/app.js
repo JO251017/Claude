@@ -3,8 +3,9 @@
    데이터: 서버(SQLite + 파일 저장소). 이 파일은 화면과 서버 API 호출만 담당 */
 
 const STATUSES = ['촬영 완료', '원본 업로드', '고객 셀렉 진행', '보정 작업 중', '수정 요청', '최종 검수', '납품 완료'];
-const TYPES = ['아기·가족', '결혼·웨딩', '반려동물', '증명사진', '기타'];
-const SUBJECT_LABEL = { '아기·가족': '아기 이름', '결혼·웨딩': '신랑·신부', '반려동물': '반려동물 이름·견종', '증명사진': '규격·용도', '기타': '촬영 대상' };
+// ANOR 스튜디오 촬영 메뉴 기준. 예전 값('아기·가족' 등)도 그대로 표시됨
+const TYPES = ['프로필·증명', '웨딩 스냅', '가족·단체 프로필', '시즌 컨셉', '아기·반려동물', '기타'];
+const SUBJECT_LABEL = { '프로필·증명': '규격·용도', '웨딩 스냅': '신랑·신부', '가족·단체 프로필': '가족·단체 이름', '시즌 컨셉': '컨셉·대상', '아기·반려동물': '이름', '아기·가족': '아기 이름', '결혼·웨딩': '신랑·신부', '반려동물': '반려동물 이름·견종', '증명사진': '규격·용도', '기타': '촬영 대상' };
 const STEPS = ['사진 준비', '사진 셀렉', '보정 작업', '최종 검수', '납품 완료'];
 const STEP_OF = { '촬영 완료': 0, '원본 업로드': 0, '고객 셀렉 진행': 1, '보정 작업 중': 2, '수정 요청': 2, '최종 검수': 3, '납품 완료': 4 };
 
@@ -141,9 +142,9 @@ function shell(active, ...content) {
   const nav = [['', '대시보드'], ['customers', '고객'], ['projects', '프로젝트'], ['guide', '사용 가이드'], ['settings', '설정']];
   return h('div', { class: 'shell' },
     h('aside', { class: 'side' },
-      h('a', { class: 'brand', href: '#/' }, h('span', { class: 'mark', 'aria-hidden': 'true' }, '◐'), h('span', { class: 'brand-text' }, h('small', null, 'ATELIER'), h('b', null, me().studio))),
+      h('a', { class: 'brand', href: '#/' }, h('span', { class: 'wordmark' }, me().studio), h('span', { class: 'brand-text' }, h('small', null, 'Studio manager'))),
       h('nav', { 'aria-label': '주 메뉴' }, nav.map(([k, t], n) => h('a', { href: '#/' + k, 'aria-current': active === k ? 'page' : null }, h('i', null, '0' + (n + 1)), t))),
-      !ME.demo && h('div', { class: 'foot' }, h('button', { class: 'ghost', onclick: logout }, '로그아웃'))),
+      h('div', { class: 'foot' }, h('p', { class: 'motto' }, '자연스러운 순간을', h('br'), '진심으로 기록합니다.'), !ME.demo && h('button', { class: 'ghost', onclick: logout }, '로그아웃'))),
     h('main', { class: 'main', id: 'main' }, content));
 }
 function formDialog({ title, fields, values = {}, submit = '저장', onSubmit }) {
@@ -217,9 +218,9 @@ async function authView() {
       } catch (ex) { err.textContent = ex.message; }
     });
     box.replaceChildren(
-      h('p', { class: 'eyebrow' }, 'Photo studio atelier'),
-      h('div', { class: 'logo-big' }, '촬영의 시작부터', h('br'), h('em', null, '납품까지'), ' 한 곳에서'),
-      h('p', { class: 'muted', style: 'margin-bottom:1.4rem' }, '고객 셀렉, 보정 요청, 납품을 링크 하나로 정리해요.'),
+      h('span', { class: 'wordmark' }, 'ANOR STUDIO.'),
+      h('div', { class: 'logo-big' }, '자연스러운 순간을', h('br'), h('em', null, '진심으로'), ' 기록합니다.'),
+      h('p', { class: 'muted', style: 'margin-bottom:1.6rem' }, '셀렉부터 보정 요청, 납품까지 링크 하나로.'),
       h('div', { class: 'card' },
         h('div', { class: 'tabs' }, [['login', '로그인'], ['signup', '가입']].map(([k, t]) => h('button', { 'aria-pressed': String(mode === k), onclick: () => { mode = k; draw(); } }, t))), form));
   }
@@ -551,13 +552,13 @@ function settingsView() {
 /* ───────── 샘플 데이터 ───────── */
 async function addSample() {
   const A = D(); toast('샘플을 만드는 중…');
-  const colors = [['#e9c46a', '#f4a261'], ['#8ab17d', '#2a9d8f'], ['#a8c5da', '#5b8db8'], ['#e5989b', '#b5838d'], ['#cdb4db', '#9d84b7'], ['#ffd6a5', '#ffadad'], ['#b7e4c7', '#74c69d'], ['#bde0fe', '#a2d2ff']];
-  const c = { id: uid(), name: '김서연 (샘플)', phone: '010-0000-0000', email: '', tier: '신규', memo: '샘플 고객', logs: [{ at: Date.now(), text: '100일 촬영 상담 — 한복 콘셉트 희망' }], created: Date.now() };
-  const p = { id: uid(), customerId: c.id, title: '하준이 100일 촬영 (샘플)', type: '아기·가족', subject: '하준', birth: addDays(todayStr(), -100), shootDate: todayStr(), dueDate: addDays(todayStr(), 10), assignee: '원장', retainUntil: addDays(todayStr(), 120), memo: '자연광, 한복 2벌', status: '고객 셀렉 진행', token: newToken(), linkOn: true, allowOriginal: false, maxSelect: 0, photos: [], history: [hist('샘플 프로젝트 생성')], created: Date.now() };
+  const colors = [['#e8dccb', '#c9b49a'], ['#d7d3c4', '#9fa58e'], ['#efe6da', '#d2bfa8'], ['#cfc6bb', '#8f8579'], ['#e6ddd3', '#b9a48f'], ['#dcd8cc', '#a9ad9b'], ['#f1e9de', '#cbb59c'], ['#d9d0c6', '#9b8f82']]; // 자연광·필름 톤
+  const c = { id: uid(), name: '이서윤 (샘플)', phone: '010-0000-0000', email: '', tier: '신규', memo: '샘플 고객', logs: [{ at: Date.now(), text: '웨딩 스냅 상담 — 자연광, 꾸밈없는 분위기 희망' }], created: Date.now() };
+  const p = { id: uid(), customerId: c.id, title: '서윤·도현 웨딩 스냅 (샘플)', type: '웨딩 스냅', subject: '서윤 · 도현', birth: '', shootDate: todayStr(), dueDate: addDays(todayStr(), 10), assignee: '원장', retainUntil: addDays(todayStr(), 120), memo: '자연광 야외 + 실내 1컷, 드레스 2벌', status: '고객 셀렉 진행', token: newToken(), linkOn: true, allowOriginal: false, maxSelect: 0, photos: [], history: [hist('샘플 프로젝트 생성')], created: Date.now() };
   for (let i = 0; i < colors.length; i++) {
     const cv = document.createElement('canvas'); cv.width = 1600; cv.height = 1067; const g = cv.getContext('2d');
     const gr = g.createLinearGradient(0, 0, 1600, 1067); gr.addColorStop(0, colors[i][0]); gr.addColorStop(1, colors[i][1]);
-    g.fillStyle = gr; g.fillRect(0, 0, 1600, 1067); g.fillStyle = 'rgba(255,255,255,.85)'; g.font = 'bold 380px sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(String(i + 1), 800, 500);
+    g.fillStyle = gr; g.fillRect(0, 0, 1600, 1067); g.fillStyle = 'rgba(255,255,255,.85)'; g.font = '300px Georgia, serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(String(i + 1), 800, 500);
     g.font = '60px sans-serif'; g.fillText('SAMPLE', 800, 820);
     const blob = await new Promise(r => cv.toBlob(r, 'image/jpeg', 0.9));
     blob.name = `IMG_${String(i + 1).padStart(3, '0')}.jpg`;
@@ -578,7 +579,7 @@ async function galleryView(token) {
   const p = g.project, step = STEP_OF[p.status];
   const post = (path, body) => api(`/api/g/${token}/${path}`, { method: 'POST', body: body || {} });
   document.title = `${p.title} · ${g.studio}`;
-  const head = h('header', null, h('p', { class: 'eyebrow' }, g.studio), h('h1', null, p.title),
+  const head = h('header', null, h('span', { class: 'wordmark' }, g.studio), h('p', { class: 'eyebrow' }, p.type || 'Photography'), h('h1', null, p.title),
     h('ol', { class: 'steps', 'aria-label': '진행 단계' }, STEPS.map((s, i) => h('li', { class: i < step ? 'past' : i === step ? 'now' : '', 'aria-current': i === step ? 'step' : null }, s))));
   const main = h('main', { class: 'cust', id: 'main' }, head);
 
@@ -640,6 +641,7 @@ async function galleryView(token) {
       mine.length > 0 && h('div', { class: 'photos' }, mine.map(ph => h('div', { class: 'tile' }, lazyImg(ph.fid, ph.name)))),
       reqs.length > 0 && h('div', { class: 'card', style: 'margin-top:1rem' }, h('h2', null, '보낸 요청'), h('ul', { class: 'list' }, reqs.map(r => h('li', null, h('span', { class: 'grow' }, `${r.name}: ${r.text}`), h('span', { class: 'badge ' + (r.done ? 'st6' : 'st2') }, r.done ? '완료' : '처리 중'))))));
   }
+  put(main, h('footer', { class: 'cust-foot' }, h('span', { class: 'wordmark' }, g.studio), 'Wedding & Profile Photography'));
   return main;
 }
 function customerPanel(ph, side, redo, toggle, saveNote) {

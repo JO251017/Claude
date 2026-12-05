@@ -72,7 +72,7 @@ function demoAccount() {
   let a = q("SELECT * FROM accounts WHERE email = 'demo@local'").get();
   if (!a) {
     const salt = crypto.randomBytes(16).toString('hex');
-    q('INSERT INTO accounts (id, email, studio, salt, hash) VALUES (?,?,?,?,?)').run(uid(), 'demo@local', '데모 스튜디오', salt, hashPw(crypto.randomBytes(16).toString('hex'), salt));
+    q('INSERT INTO accounts (id, email, studio, salt, hash) VALUES (?,?,?,?,?)').run(uid(), 'demo@local', 'ANOR STUDIO.', salt, hashPw(crypto.randomBytes(16).toString('hex'), salt));
     a = q("SELECT * FROM accounts WHERE email = 'demo@local'").get();
   }
   return a;
@@ -142,7 +142,7 @@ const PREP = ['촬영 완료', '원본 업로드'];
 function publicProject(p) {
   const delivered = p.status === '납품 완료';
   return {
-    id: p.id, title: p.title, status: p.status, maxSelect: p.maxSelect, allowOriginal: p.allowOriginal,
+    id: p.id, title: p.title, type: p.type, status: p.status, maxSelect: p.maxSelect, allowOriginal: p.allowOriginal,
     photos: PREP.includes(p.status) ? [] : p.photos.map(ph => ({
       id: ph.id, fid: ph.fid, name: ph.name, w: ph.w, h: ph.h, fav: ph.fav, sel: ph.sel, note: ph.note || '',
       reqs: ph.reqs.map(r => ({ id: r.id, text: r.text, by: r.by, done: r.done, at: r.at })),

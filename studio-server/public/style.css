@@ -208,3 +208,83 @@ h1, h2 { text-wrap: balance; }
 button { white-space: nowrap; }
 .linkbox input { min-width: 0; }
 .steps li { flex: 1 1 0; min-width: 0; font-size: .7rem; padding: .45rem .15rem; }
+
+/* ───────── ANOR STUDIO. — 아이보리 여백, 얇은 명조 워드마크, 자연광 톤 ───────── */
+:root {
+  --paper: #f7f4ef; --paper-2: #efeae2; --card: #fffdfa; --ink: #2b2825; --soft: #7b7369; --line: #e5ded3;
+  --espresso: #2b2825; --accent: #9c8169; --accent-soft: #f1ebe3; --sage: #6e7863; --sage-soft: #eceee6;
+  --st0: #efeae2; --st1: #e8ecef; --st2: #f3ecdc; --st3: #e9ede4; --st4: #f3e5df; --st5: #ebe7ef; --st6: #e2eadd;
+}
+body::before { opacity: .18; }
+h1 { font-weight: 400; letter-spacing: .01em; }
+.eyebrow { color: var(--soft); letter-spacing: .32em; font-weight: 500; }
+button { border-radius: 0; }
+button.primary { letter-spacing: .08em; }
+button.primary:hover { background: #4a443e; border-color: #4a443e; }
+input, select, textarea { border-radius: 0; background: #fff; }
+.card, .stat, .next, .col, .pcard, dialog { border-radius: 0; }
+.card { border-color: var(--line); box-shadow: none; }
+.stat b { font-weight: 400; }
+
+/* 사이드바: 어두운 판 대신 흰 여백 + 가는 선 */
+.side { background: var(--card); color: var(--ink); border-right: 1px solid var(--line); }
+.brand { color: var(--ink); flex-direction: column; align-items: flex-start; gap: .35rem; padding: .2rem .7rem .9rem; border-bottom: 1px solid var(--line); }
+.mark { display: none; }
+.wordmark { font-family: var(--serif); font-weight: 400; letter-spacing: .28em; font-size: 1.02rem; white-space: nowrap; }
+.brand-text small { color: var(--soft); letter-spacing: .22em; font-size: .58rem; text-transform: uppercase; }
+.brand-text b { font-family: var(--sans); font-weight: 400; font-size: .8rem; color: var(--soft); }
+.side nav a { color: var(--soft); }
+.side nav a i { color: #b3a999; }
+.side nav a:hover { background: var(--paper); color: var(--ink); }
+.side nav a[aria-current="page"] { background: var(--paper); color: var(--ink); box-shadow: inset 2px 0 0 var(--ink); }
+.side .foot { color: var(--soft); } .side .foot button { color: var(--soft); }
+.side .motto { font-family: var(--serif); font-size: .78rem; line-height: 1.6; color: #a39a8d; padding: 0 .7rem; margin: 0; }
+
+/* 시작 가이드 카드도 밝게 */
+.welcome { background: var(--card); color: var(--ink); border: 1px solid var(--line); border-top: 2px solid var(--ink); }
+.welcome h2 { color: var(--ink); border-bottom-color: var(--line) !important; }
+.welcome .muted { color: var(--soft); }
+.todo li { background: var(--paper); }
+.todo li::before { border-color: #cfc6b8; }
+.todo li.done::before { background: var(--ink); color: #fff; border-color: var(--ink); }
+.todo a { color: var(--ink); }
+.welcome button { color: var(--ink); border-color: var(--line); } .welcome button:hover { border-color: var(--ink); color: var(--ink); }
+.next { border-color: #e6dccf; border-left-color: var(--accent); }
+.chips button[aria-pressed="true"], .auth .tabs button[aria-pressed="true"] { background: var(--ink); border-color: var(--ink); }
+.tile { background: #fff; box-shadow: 0 1px 2px rgba(40, 30, 20, .08), 0 8px 18px -12px rgba(40, 30, 20, .3); }
+.tile:hover { transform: translateY(-2px); }
+.drop { border-color: #cfc5b6; background: none; }
+#toast { background: var(--ink); }
+
+/* 로그인 */
+.auth { max-width: 420px; text-align: center; }
+.auth .wordmark { display: block; font-size: 1.5rem; margin: 0 0 1.6rem; }
+.auth .logo-big { font-size: 1.7rem; font-weight: 400; line-height: 1.55; }
+.auth .logo-big em { color: inherit; font-style: normal; border-bottom: 1px solid var(--accent); }
+.auth .card { text-align: left; }
+
+/* 고객 갤러리 — 어두운 전시장 대신 웨딩 앨범처럼 밝게 */
+body[data-mode="gallery"] { background: #fbfaf7; color: var(--ink); --card: #fff; --line: #e8e2d8; --soft: #857d72; --paper-2: #f3efe8; --accent: #9c8169; --accent-soft: #f1ebe3; --ink: #2b2825; }
+body[data-mode="gallery"]::before { mix-blend-mode: multiply; opacity: .12; }
+body[data-mode="gallery"] button { background: #fff; color: var(--ink); border-color: var(--line); }
+body[data-mode="gallery"] button:hover { border-color: var(--ink); }
+body[data-mode="gallery"] button.primary { background: var(--ink); color: #fff; border-color: var(--ink); }
+body[data-mode="gallery"] .chips button[aria-pressed="true"] { background: var(--ink); color: #fff; border-color: var(--ink); }
+body[data-mode="gallery"] .tile { background: #fff; }
+body[data-mode="gallery"] .lb .lb-side, body[data-mode="gallery"] dialog { background: #fff; color: var(--ink); }
+body[data-mode="gallery"] .lb .lb-side textarea { background: #fff; border-color: var(--line); color: var(--ink); }
+.cust header { margin-bottom: 2.4rem; }
+.cust header .eyebrow { color: var(--soft); }
+.cust header .wordmark { display: block; font-size: 1.15rem; margin: 0 0 2rem; }
+.cust header h1 { font-size: 2rem; }
+.cust .lead { color: var(--soft); }
+.steps li { border-color: var(--line); color: #b0a797; }
+.steps li.past { color: var(--accent); } .steps li.now { background: var(--ink); color: #fff; border-color: var(--ink); font-weight: 500; }
+.dock { background: rgba(255, 255, 255, .95); border-top-color: var(--line); color: var(--ink); }
+.cust-foot { text-align: center; margin-top: 4rem; color: #a39a8d; font-size: .72rem; letter-spacing: .24em; text-transform: uppercase; }
+.cust-foot .wordmark { display: block; color: var(--ink); font-size: .9rem; margin-bottom: .4rem; }
+@media (max-width: 900px) {
+  .brand { flex-direction: row; align-items: baseline; border: 0; padding: .2rem; gap: .6rem; }
+  .brand-text { flex-direction: row; gap: .5rem; align-items: baseline; }
+  .side .motto { display: none; }
+}
