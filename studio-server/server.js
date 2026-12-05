@@ -12,6 +12,7 @@ const HOST = process.env.HOST || '0.0.0.0';
 const DATA = path.resolve(process.env.DATA_DIR || path.join(__dirname, 'data'));
 const SIGNUP_CODE = process.env.SIGNUP_CODE || '';
 const TRUST_PROXY = process.env.TRUST_PROXY === '1';
+const DEMO = process.env.DEMO_MODE === '1'; // 로그인 없이 공용 데모 계정 사용 (확인용)
 const PUBLIC = path.join(__dirname, 'public');
 const MAX_FILE = 300 * 1024 * 1024, MAX_JSON = 2 * 1024 * 1024, SESSION_MS = 30 * 864e5;
 
@@ -67,13 +68,23 @@ function startSession(req, res, accountId) {
   q('INSERT INTO sessions (token, account_id, created) VALUES (?,?,?)').run(token, accountId, Date.now());
   res.setHeader('Set-Cookie', `sid=${token}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${SESSION_MS / 1000}${isHttps(req) ? '; Secure' : ''}`);
 }
+function demoAccount() {
+  let a = q("SELECT * FROM accounts WHERE email = 'demo@local'").get();
+  if (!a) {
+    const salt = crypto.randomBytes(16).toString('hex');
+    q('INSERT INTO accounts (id, email, studio, salt, hash) VALUES (?,?,?,?,?)').run(uid(), 'demo@local', '데모 스튜디오', salt, hashPw(crypto.randomBytes(16).toString('hex'), salt));
+    a = q("SELECT * FROM accounts WHERE email = 'demo@local'").get();
+  }
+  return a;
+}
 function auth(req) {
+  if (DEMO) return demoAccount();
   const sid = parseCookies(req).sid;
   const s = sid && q('SELECT * FROM sessions WHERE token = ?').get(sid);
   if (!s || Date.now() - s.created > SESSION_MS) throw httpErr(401, '로그인이 필요해요');
   return q('SELECT * FROM accounts WHERE id = ?').get(s.account_id);
 }
-const meJson = a => ({ id: a.id, email: a.email, studio: a.studio, publicUrl: a.public_url });
+const meJson = a => ({ id: a.id, email: a.email, studio: a.studio, publicUrl: a.public_url, demo: DEMO });
 
 /* ───────── 파일 ───────── */
 function sniff(buf) {
@@ -157,6 +168,7 @@ async function api(req, res, url) {
 
   if (parts[0] === 'config' && m === 'GET') return send(res, 200, { signupCode: !!SIGNUP_CODE });
 
+  if (DEMO && (parts[0] === 'signup' || parts[0] === 'login')) throw httpErr(403, '데모 모드에서는 로그인이 필요 없어요');
   if (parts[0] === 'signup' && m === 'POST') {
     failCheck(ip);
     const b = await readJson(req);

@@ -143,7 +143,7 @@ function shell(active, ...content) {
     h('aside', { class: 'side' },
       h('a', { class: 'brand', href: '#/' }, h('span', { class: 'logo', 'aria-hidden': 'true' }, '◐'), h('span', null, me().studio)),
       h('nav', { 'aria-label': '주 메뉴' }, nav.map(([k, t]) => h('a', { href: '#/' + k, 'aria-current': active === k ? 'page' : null }, t))),
-      h('button', { class: 'ghost logout', onclick: logout }, '로그아웃')),
+      !ME.demo && h('button', { class: 'ghost logout', onclick: logout }, '로그아웃')),
     h('main', { class: 'main', id: 'main' }, content));
 }
 function formDialog({ title, fields, values = {}, submit = '저장', onSubmit }) {
