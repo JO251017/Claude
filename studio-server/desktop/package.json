@@ -1,0 +1,21 @@
+{
+  "name": "photostudio-server-desktop",
+  "version": "0.2.0",
+  "description": "포토스튜디오 (서버 내장 Mac 앱)",
+  "main": "main.js",
+  "author": "photostudio",
+  "scripts": {
+    "sync": "rm -rf app && mkdir app && cp ../server.js app/ && cp -r ../public app/public",
+    "start": "npm run sync && electron .",
+    "dist": "npm run sync && electron-builder --mac zip --x64 --arm64 --publish never"
+  },
+  "build": {
+    "appId": "com.photostudio.server",
+    "productName": "PhotoStudioServer",
+    "files": ["main.js", "app/**/*"],
+    "publish": null,
+    "mac": { "category": "public.app-category.business", "identity": null },
+    "artifactName": "PhotoStudioServer-${version}-mac-${arch}.${ext}"
+  },
+  "devDependencies": { "electron": "^45.6.1", "electron-builder": "^26.18.0" }
+}
