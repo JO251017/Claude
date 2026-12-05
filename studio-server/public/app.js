@@ -138,12 +138,12 @@ function dueBadge(p) {
   return h('span', { class: 'badge' }, `납기 D-${d}`);
 }
 function shell(active, ...content) {
-  const nav = [['', '대시보드'], ['customers', '고객'], ['projects', '프로젝트'], ['settings', '설정']];
+  const nav = [['', '대시보드'], ['customers', '고객'], ['projects', '프로젝트'], ['guide', '사용 가이드'], ['settings', '설정']];
   return h('div', { class: 'shell' },
     h('aside', { class: 'side' },
-      h('a', { class: 'brand', href: '#/' }, h('span', { class: 'logo', 'aria-hidden': 'true' }, '◐'), h('span', null, me().studio)),
-      h('nav', { 'aria-label': '주 메뉴' }, nav.map(([k, t]) => h('a', { href: '#/' + k, 'aria-current': active === k ? 'page' : null }, t))),
-      !ME.demo && h('button', { class: 'ghost logout', onclick: logout }, '로그아웃')),
+      h('a', { class: 'brand', href: '#/' }, h('span', { class: 'mark', 'aria-hidden': 'true' }, '◐'), h('span', { class: 'brand-text' }, h('small', null, 'ATELIER'), h('b', null, me().studio))),
+      h('nav', { 'aria-label': '주 메뉴' }, nav.map(([k, t], n) => h('a', { href: '#/' + k, 'aria-current': active === k ? 'page' : null }, h('i', null, '0' + (n + 1)), t))),
+      !ME.demo && h('div', { class: 'foot' }, h('button', { class: 'ghost', onclick: logout }, '로그아웃'))),
     h('main', { class: 'main', id: 'main' }, content));
 }
 function formDialog({ title, fields, values = {}, submit = '저장', onSubmit }) {
@@ -217,8 +217,9 @@ async function authView() {
       } catch (ex) { err.textContent = ex.message; }
     });
     box.replaceChildren(
-      h('h1', null, '◐ 포토스튜디오 운영관리'),
-      h('p', { class: 'muted' }, '예약·고객·사진 셀렉·보정 요청·납품까지 한 곳에서.'),
+      h('p', { class: 'eyebrow' }, 'Photo studio atelier'),
+      h('div', { class: 'logo-big' }, '촬영의 시작부터', h('br'), h('em', null, '납품까지'), ' 한 곳에서'),
+      h('p', { class: 'muted', style: 'margin-bottom:1.4rem' }, '고객 셀렉, 보정 요청, 납품을 링크 하나로 정리해요.'),
       h('div', { class: 'card' },
         h('div', { class: 'tabs' }, [['login', '로그인'], ['signup', '가입']].map(([k, t]) => h('button', { 'aria-pressed': String(mode === k), onclick: () => { mode = k; draw(); } }, t))), form));
   }
@@ -227,6 +228,27 @@ async function authView() {
 
 /* ───────── 대시보드 ───────── */
 function openReqCount(p) { return p.photos.reduce((n, ph) => n + ph.reqs.filter(r => !r.done).length, 0); }
+function welcomeCard(A) {
+  if (localStorage.getItem('ps.hideWelcome')) return null;
+  const first = A.projects[0], at = first ? '#/p/' + first.id : '#/projects';
+  const steps = [
+    ['고객 등록하기 — 촬영을 예약한 분의 이름과 연락처', '#/customers', A.customers.length > 0],
+    ['프로젝트 만들기 — 촬영 한 건이 프로젝트 하나예요', '#/projects', A.projects.length > 0],
+    ['촬영 사진 올리기', at, A.projects.some(p => p.photos.length)],
+    ['고객에게 셀렉 열고 링크 보내기', at, A.projects.some(p => STEP_OF[p.status] >= 1)],
+    ['보정본 올리고 납품 완료 처리하기', at, A.projects.some(p => p.status === '납품 완료')]];
+  const doneN = steps.filter(x => x[2]).length;
+  if (doneN === steps.length) return null;
+  return h('section', { class: 'card welcome', 'aria-label': '시작 가이드' },
+    h('p', { class: 'eyebrow', style: 'color:#d9a47f' }, 'Getting started'),
+    h('h2', null, `시작 가이드 ${doneN}/${steps.length}`),
+    h('p', { class: 'muted' }, '처음이라면 이 순서대로 한 번 해 보세요. 한 번 해 보면 다음부터는 금방이에요.'),
+    h('ol', { class: 'todo' }, steps.map(([t, href, ok]) => h('li', { class: ok ? 'done' : '' }, h('a', { href }, t)))),
+    h('div', { class: 'btns' },
+      !A.customers.length && h('button', { onclick: addSample }, '샘플로 먼저 체험해 보기'),
+      h('button', { onclick: () => { location.hash = '#/guide'; } }, '사용 가이드 보기'),
+      h('button', { class: 'ghost', onclick: () => { localStorage.setItem('ps.hideWelcome', '1'); render(); } }, '이 안내 숨기기')));
+}
 function dashboard() {
   const { customers, projects, activity } = D();
   const active = projects.filter(p => p.status !== '납품 완료');
@@ -234,10 +256,9 @@ function dashboard() {
   const reqs = projects.reduce((n, p) => n + openReqCount(p), 0);
   const stat = (n, t, warn) => h('div', { class: 'stat' + (warn && n ? ' warn' : '') }, h('b', null, n), t);
   return shell('',
-    h('div', { class: 'head' }, h('h1', null, '대시보드'), h('div', null,
+    h('div', { class: 'head' }, h('div', { style: 'display:block' }, h('p', { class: 'eyebrow' }, `Today · ${fmtDate(todayStr())}`), h('h1', null, '오늘의 작업실')), h('div', null,
       h('button', { onclick: () => customerForm() }, '+ 고객'), h('button', { class: 'primary', onclick: () => projectForm() }, '+ 프로젝트'))),
-    !customers.length && h('div', { class: 'card' }, h('h2', null, '처음이세요?'), h('p', { class: 'muted' }, '샘플 고객·사진이 들어간 프로젝트로 고객 셀렉부터 납품까지 흐름을 먼저 체험해 보세요.'),
-      h('button', { onclick: addSample }, '샘플 데이터 넣기')),
+    welcomeCard(D()),
     h('div', { class: 'stats' }, stat(active.length, '진행 중 프로젝트'), stat(late.length, '납기 지연', true),
       stat(projects.filter(p => p.status === '고객 셀렉 진행').length, '고객 셀렉 대기'), stat(reqs, '처리할 보정 요청', true)),
     h('div', { class: 'card' }, h('h2', null, '작업 진행 현황'),
@@ -429,6 +450,7 @@ function projectView(id) {
       h('button', { class: 'danger', onclick: () => { if (confirm('프로젝트와 모든 사진을 삭제할까요? 되돌릴 수 없어요.')) { p.photos.forEach(deletePhotoFiles); A.projects.splice(A.projects.indexOf(p), 1); save(); location.hash = '#/projects'; } } }, '삭제'))),
     h('p', { class: 'muted' }, [cu && cu.name, p.type, p.subject, months != null && `촬영 시 ${months}개월`, `촬영 ${fmtDate(p.shootDate)}`, p.assignee && `담당 ${p.assignee}`].filter(Boolean).join(' · '), cu && h('a', { href: '#/c/' + cu.id, style: 'margin-left:.5rem' }, '고객 보기')),
     p.memo && h('p', null, p.memo),
+    nextBanner(p, selected.length, openReqCount(p)),
     h('div', { class: 'grid2' },
       h('section', { class: 'card', 'aria-label': '사진' }, h('h2', null, `사진 ${p.photos.length}장`), drop, picker, finPicker,
         p.photos.length > 0 && h('div', { class: 'chips' }, Object.entries(filters).map(([k, t]) => h('button', { class: 'small', 'aria-pressed': String(photoFilter === k), onclick: () => { photoFilter = k; render(); } }, t))),
@@ -436,8 +458,8 @@ function projectView(id) {
           const open = ph.reqs.filter(r => !r.done).length;
           return h('div', { class: 'tile' + (ph.sel ? ' on' : '') },
             h('button', { class: 'open', 'aria-label': `${ph.name} 열기`, onclick: () => lightbox(shown, shown.indexOf(ph), (it, side, redo) => adminPhotoPanel(p, it, side, redo), render) }, lazyImg(ph.fid, ph.name)),
-            h('div', { class: 'tags' }, ph.fav && h('span', { class: 'tag' }, '♥'), ph.sel && h('span', { class: 'tag g' }, '✓ 선택'), open > 0 && h('span', { class: 'tag' }, `요청 ${open}`), ph.finals.length > 0 && h('span', { class: 'tag g' }, `보정 v${ph.finals.length}`)));
-        })) : h('p', { class: 'empty' }, p.photos.length ? '조건에 맞는 사진이 없어요' : '아직 올린 사진이 없어요')),
+            h('span', { class: 'no' }, p.photos.indexOf(ph) + 1), h('div', { class: 'tags' }, ph.fav && h('span', { class: 'tag' }, '♥'), ph.sel && h('span', { class: 'tag g' }, '✓ 선택'), open > 0 && h('span', { class: 'tag' }, `요청 ${open}`), ph.finals.length > 0 && h('span', { class: 'tag g' }, `보정 v${ph.finals.length}`)));
+        })) : h('p', { class: 'empty' }, p.photos.length ? '조건에 맞는 사진이 없어요' : '아직 올린 사진이 없어요. 위 점선 영역에 사진을 놓아 보세요')),
       h('div', null,
         h('section', { class: 'card', 'aria-label': '진행' }, h('h2', null, '작업 진행'),
           h('label', { class: 'field' }, h('span', null, '상태'), h('select', { onchange: e => setStatus(e.target.value), value: p.status }, STATUSES.map(s => h('option', { value: s }, s)))),
@@ -459,6 +481,48 @@ function projectView(id) {
           p.retainUntil && h('p', { class: 'muted' }, `사진 보관 만료일 ${fmtDate(p.retainUntil)}`)),
         h('section', { class: 'card', 'aria-label': '이력' }, h('h2', null, '진행 이력'), h('ul', { class: 'hist' }, [...p.history].reverse().slice(0, 30).map(x => h('li', null, `${fmtTime(x.at)} ${x.by === 'customer' ? '[고객] ' : ''}${x.text}`)))))));
 }
+/* ───────── 사용 가이드 ───────── */
+function guideView() {
+  const li = (...t) => h('li', null, ...t);
+  return shell('guide',
+    h('div', { class: 'head' }, h('div', { style: 'display:block' }, h('p', { class: 'eyebrow' }, 'Guide'), h('h1', null, '사용 가이드'))),
+    h('div', { class: 'card guide' }, h('h2', null, '한눈에 보는 흐름'),
+      h('div', { class: 'flow' }, [['01', '사진 업로드'], ['02', '셀렉 열기'], ['03', '고객이 선택'], ['04', '보정 작업'], ['05', '보정본 업로드'], ['06', '납품 완료']].map(([n, t]) => h('div', null, h('b', null, n), t))),
+      h('p', null, '사진을 압축 파일로 보내고 카톡으로 "3번, 7번이요" 답을 받던 과정을, 고객 전용 링크 하나로 바꾸는 도구예요. 보정은 지금 쓰시는 포토샵·라이트룸에서 그대로 하시면 돼요.')),
+    h('div', { class: 'card guide' }, h('h2', null, '촬영 한 건 진행하기'),
+      h('h3', null, '1. 고객과 프로젝트 만들기'),
+      h('ol', null, li("왼쪽 '고객' → '+ 고객 등록'으로 이름·연락처를 적어요."), li("'프로젝트' → '+ 프로젝트 만들기'에서 고객·촬영 유형·촬영일·납품 예정일을 정해요. 아기 촬영이면 생일을 넣으면 촬영 시 월령이 자동 계산돼요.")),
+      h('h3', null, '2. 사진 올리기'),
+      h('ol', null, li('프로젝트 화면의 점선 영역에 촬영 원본을 한꺼번에 끌어다 놓아요. (JPG·PNG 등 이미지, 한 장 300MB까지)'), li('올리는 동안 창을 닫지 마세요. 사진이 많으면 몇 분 걸릴 수 있어요.')),
+      h('h3', null, '3. 고객에게 셀렉 열고 링크 보내기'),
+      h('ol', null, li("오른쪽 '고객에게 셀렉 열기'를 누르면 고객이 사진을 볼 수 있게 돼요. (누르기 전에는 고객에게 '준비 중'으로만 보여요)"), li("'고객 전용 링크'를 복사해 카톡·문자로 보내세요. 앱 설치도 로그인도 필요 없어요."), li("고객이 너무 많이 고르지 않게 하려면 '고객 선택 가능 장수'를 정해 두세요."), li("보내기 전에 '고객 화면 미리보기'로 고객이 보는 모습을 확인할 수 있어요.")),
+      h('h3', null, '4. 고객 선택 받기'),
+      h('ul', null, li('고객은 ♥로 즐겨찾기, ✓로 보정할 사진을 고르고, 사진을 눌러 크게 보며 사진별 보정 요청을 적어요.'), li("'셀렉 제출하기'를 누르면 상태가 '보정 작업 중'으로 바뀌고 대시보드 '최근 활동'에 알림이 떠요. 제출 뒤에는 고객이 바꿀 수 없어요.")),
+      h('h3', null, '5. 보정하고 보정본 올리기'),
+      h('ul', null, li("프로젝트 화면에서 '선택됨' 필터로 고객이 고른 사진만 모아 볼 수 있어요."), li('사진을 누르면 고객의 보정 요청이 작업 항목으로 보여요. 끝내면 체크하세요.'), li("보정본은 사진마다 올려도 되고, '보정본 일괄 업로드'로 한 번에 올려도 돼요. 이때 파일명이 원본과 같아야 짝이 맞아요. 예: 원본 IMG_001.jpg → 보정본 IMG_001.jpg 또는 IMG_001_edit.jpg"), li('다시 올리면 v2, v3으로 버전이 쌓여요. 고객에게는 가장 최신 버전이 보여요.')),
+      h('h3', null, '6. 납품하기'),
+      h('ul', null, li("모든 선택 사진에 보정본이 올라가면 '최종 검수로 이동' 버튼이 나타나요. 확인 후 '납품 완료 처리'를 누르면 고객이 같은 링크에서 보정본을 내려받아요."), li("원본도 주려면 '납품 시 원본 다운로드 허용'을 켜세요. 기본은 꺼져 있어요."), li("납품 뒤 고객이 '수정 요청'을 보내면 상태가 자동으로 '수정 요청'이 돼요. 처리하고 다시 납품 완료로 바꾸면 돼요."))),
+    h('div', { class: 'card guide' }, h('h2', null, '자주 묻는 질문'),
+      h('details', null, h('summary', null, '고객이 링크를 못 열어요'), h('p', null, "프로젝트의 '링크 공개'가 켜져 있는지, 링크를 새로 발급(재발급)하지 않았는지 확인하세요. 재발급하면 이전 링크는 바로 막혀요.")),
+      h('details', null, h('summary', null, '고객이 실수로 제출했어요'), h('p', null, "상태 칸에서 '고객 셀렉 진행'으로 되돌리면 고객이 다시 고를 수 있어요. 이미 보정 요청으로 바뀐 내용은 사진을 눌러 확인하세요.")),
+      h('details', null, h('summary', null, '사진을 잘못 올렸어요'), h('p', null, "사진을 눌러 '사진 삭제'를 하면 보정본까지 함께 지워져요.")),
+      h('details', null, h('summary', null, '링크는 어디서 열려요?'), h('p', null, '링크를 받은 사람은 휴대폰·PC 어디서든 열 수 있어요. 단, 이 프로그램이 인터넷에 올라가 있어야 해요. 내 컴퓨터에서만 켜 둔 경우에는 같은 컴퓨터에서만 열려요.')),
+      h('details', null, h('summary', null, '사진은 언제까지 보관되나요?'), h('p', null, "프로젝트 정보의 '사진 보관 만료일'을 정해 두고, 설정의 '만료된 사진 삭제'를 누르면 지난 프로젝트의 사진 파일이 지워져요. 자동으로 지워지지는 않아요.")),
+      h('details', null, h('summary', null, '사진 편집도 되나요?'), h('p', null, '아니요. 보정은 쓰시던 프로그램에서 하고, 이곳은 고객 응대·셀렉·보정 요청 정리·납품을 맡아요.'))));
+}
+function nextBanner(p, selected, openReqs) {
+  const info = {
+    '촬영 완료': ['① 사진을 올려 주세요', '아래 사진 영역에 촬영 원본을 끌어다 놓으면 돼요. 이미지 파일(JPG·PNG 등)만 올라가요.'],
+    '원본 업로드': ['② 사진이 준비되면 고객에게 셀렉을 열어 주세요', "오른쪽 '고객에게 셀렉 열기' 버튼을 누르면 고객이 사진을 볼 수 있어요."],
+    '고객 셀렉 진행': ['③ 고객에게 링크를 보내 주세요', "오른쪽 '고객 전용 링크'를 복사해 카톡·문자로 보내세요. 고객이 제출하면 대시보드 '최근 활동'에 알려 드려요."],
+    '보정 작업 중': [`④ 고객이 고른 ${selected}장을 보정해 주세요`, "보정은 쓰시던 프로그램에서 하고, 사진을 눌러 보정본을 올리거나 '보정본 일괄 업로드'를 쓰세요."],
+    '수정 요청': [`⑤ 수정 요청 ${openReqs}건을 처리해 주세요`, '사진을 눌러 요청을 확인하고, 수정한 보정본을 올린 뒤 요청에 체크하세요.'],
+    '최종 검수': ['⑥ 마지막으로 확인하고 납품해 주세요', "문제가 없으면 오른쪽 '납품 완료 처리'를 누르세요. 고객이 바로 내려받을 수 있어요."],
+    '납품 완료': ['✓ 납품이 끝났어요', '고객은 같은 링크에서 보정본을 받을 수 있어요. 수정 요청이 오면 상태가 자동으로 바뀌어요.'],
+  }[p.status];
+  return h('div', { class: 'next' + (p.status === '납품 완료' ? ' fin' : '') }, h('div', { class: 't' }, h('b', null, info[0]), h('div', { class: 'muted' }, info[1])));
+}
+
 /* ───────── 설정 ───────── */
 function settingsView() {
   const A = D();
@@ -514,7 +578,7 @@ async function galleryView(token) {
   const p = g.project, step = STEP_OF[p.status];
   const post = (path, body) => api(`/api/g/${token}/${path}`, { method: 'POST', body: body || {} });
   document.title = `${p.title} · ${g.studio}`;
-  const head = h('header', null, h('p', { class: 'muted' }, g.studio), h('h1', null, p.title),
+  const head = h('header', null, h('p', { class: 'eyebrow' }, g.studio), h('h1', null, p.title),
     h('ol', { class: 'steps', 'aria-label': '진행 단계' }, STEPS.map((s, i) => h('li', { class: i < step ? 'past' : i === step ? 'now' : '', 'aria-current': i === step ? 'step' : null }, s))));
   const main = h('main', { class: 'cust', id: 'main' }, head);
 
@@ -539,7 +603,7 @@ async function galleryView(token) {
       grid.replaceChildren(...shown.map(ph => {
         const favB = h('button', { 'aria-label': `${ph.name} 즐겨찾기`, onclick: () => toggle(ph, 'fav') }, '♥');
         const selB = h('button', { 'aria-label': `${ph.name} 보정 대상으로 선택`, onclick: () => toggle(ph, 'sel') }, '✓');
-        const tile = h('div', { class: 'tile' }, h('button', { class: 'open', 'aria-label': `${ph.name} 크게 보기`, onclick: () => lightbox(shown, shown.indexOf(ph), (it, side, redo) => customerPanel(it, side, redo, toggle, saveNote), upd) }, lazyImg(ph.fid, ph.name)), h('div', { class: 'acts' }, favB, selB));
+        const tile = h('div', { class: 'tile' }, h('button', { class: 'open', 'aria-label': `${ph.name} 크게 보기`, onclick: () => lightbox(shown, shown.indexOf(ph), (it, side, redo) => customerPanel(it, side, redo, toggle, saveNote), upd) }, lazyImg(ph.fid, ph.name)), h('span', { class: 'no' }, p.photos.indexOf(ph) + 1), h('div', { class: 'acts' }, favB, selB));
         const r = () => { favB.setAttribute('aria-pressed', ph.fav); selB.setAttribute('aria-pressed', ph.sel); tile.classList.toggle('on', ph.sel); };
         refreshers.push(r); r(); return tile;
       }));
@@ -551,7 +615,7 @@ async function galleryView(token) {
       if (!confirm(`선택한 ${n}장을 스튜디오에 보낼까요?\n보낸 뒤에는 선택을 바꿀 수 없어요.`)) return;
       try { await post('submit'); render(); } catch (e) { toast(e.message); }
     });
-    put(main, h('p', { class: 'muted', style: 'text-align:center' }, '마음에 드는 사진에 ♥(즐겨찾기), 보정을 원하는 사진에 ✓를 눌러 주세요. 사진을 눌러 크게 보면 보정 요청도 남길 수 있어요.'), chips, grid, h('div', { class: 'dock' }, count, submit));
+    put(main, h('p', { class: 'lead' }, '마음에 드는 사진에 ♥(즐겨찾기), 보정을 원하는 사진에 ✓를 눌러 주세요. 사진을 눌러 크게 보면 보정 요청도 남길 수 있어요.'), chips, grid, h('div', { class: 'dock' }, count, submit));
     drawGrid(); upd();
   } else if (p.status === '납품 완료') {
     const finals = p.photos.filter(x => x.finals.length).map(x => { const f = x.finals[x.finals.length - 1]; return { ...x, fid: f.fid, name: f.name, orig: x }; });
@@ -564,7 +628,7 @@ async function galleryView(token) {
           document.querySelector('dialog.lb')?.close(); toast('수정 요청을 보냈어요'); render();
         } }, '수정 요청 보내기'));
     };
-    put(main, h('p', { style: 'text-align:center' }, '최종 보정본이 도착했어요. 마음에 들지 않는 사진은 수정 요청을 남길 수 있어요.'),
+    put(main, h('p', { class: 'lead' }, '최종 보정본이 도착했어요. 마음에 들지 않는 사진은 수정 요청을 남길 수 있어요.'),
       h('div', { class: 'chips', style: 'justify-content:center' }, h('button', { class: 'primary', disabled: !finals.length, onclick: async () => { for (const x of finals) { download(x.fid, x.name); await new Promise(r => setTimeout(r, 400)); } } }, `전체 다운로드 (${finals.length}장)`)),
       finals.length ? h('div', { class: 'photos' }, finals.map((x, i) => h('div', { class: 'tile' }, h('button', { class: 'open', 'aria-label': `${x.name} 크게 보기`, onclick: () => lightbox(finals, i, (it, side) => deliveredPanel(it, side), null) }, lazyImg(x.fid, x.name))))) : h('p', { class: 'empty' }, '보정본이 아직 없어요'));
   } else if (step === 0) {
@@ -591,6 +655,7 @@ function view(node) { document.getElementById('app').replaceChildren(node); }
 async function render(fresh) {
   const [a, b] = location.hash.replace(/^#\/?/, '').split('/');
   const y = window.scrollY;
+  document.body.dataset.mode = a === 'g' ? 'gallery' : '';
   if (a === 'g') { view(await galleryView(b)); window.scrollTo(0, y); return; }
   fileUrl = adminFileUrl;
   document.title = '포토스튜디오 운영관리';
@@ -599,7 +664,7 @@ async function render(fresh) {
     await saving;
     try { await loadAll(); } catch (e) { if (e.status === 401) { ME = null; return view(await authView()); } toast('서버에 연결할 수 없어요'); }
   }
-  const routes = { '': dashboard, customers: customersView, projects: projectsView, settings: settingsView, c: () => customerView(b), p: () => projectView(b) };
+  const routes = { '': dashboard, customers: customersView, projects: projectsView, settings: settingsView, guide: guideView, c: () => customerView(b), p: () => projectView(b) };
   view(await (routes[a] || dashboard)());
   window.scrollTo(0, y);
 }
