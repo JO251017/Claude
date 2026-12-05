@@ -76,7 +76,7 @@ async function loadAll() {
   const d = await api('/api/data');
   snaps.clear(); revs.clear();
   const strip = (list, kind) => list.map(x => { const { _rev, ...doc } = x; revs.set(doc.id, _rev); snaps.set(doc.id, { kind, js: JSON.stringify(doc) }); return doc; });
-  S = { customers: strip(d.customers, 'customer'), projects: strip(d.projects, 'project'), activity: d.activity, usage: d.usage };
+  S = { customers: strip(d.customers, 'customer'), projects: strip(d.projects, 'project'), activity: d.activity, usage: d.usage, views: d.views || {} };
 }
 /** 변경된 문서만 서버에 저장 (기존 코드는 객체를 바꾼 뒤 save()만 호출) */
 let saving = Promise.resolve();
@@ -335,7 +335,7 @@ function projectForm(p, customerId) {
     { name: 'memo', label: '콘셉트·요청 메모', type: 'textarea' }];
   formDialog({ title: p ? '프로젝트 정보 수정' : '프로젝트 만들기', fields, values: p || { customerId: customerId || A.customers[0].id, type: TYPES[0], shootDate: todayStr(), dueDate: addDays(todayStr(), 14), retainUntil: addDays(todayStr(), 120) }, onSubmit: v => {
     if (p) Object.assign(p, v);
-    else { const np = { id: uid(), ...v, status: '촬영 완료', token: newToken(), linkOn: true, allowOriginal: false, maxSelect: 0, photos: [], history: [hist('프로젝트 생성')], created: Date.now() }; A.projects.push(np); p = np; }
+    else { const np = { id: uid(), ...v, status: '촬영 완료', token: newToken(), linkOn: true, linkPin: '', linkExpires: addDays(todayStr(), 60), allowOriginal: false, maxSelect: 0, photos: [], history: [hist('프로젝트 생성')], created: Date.now() }; A.projects.push(np); p = np; }
     save(); location.hash = '#/p/' + p.id; render();
   } });
 }
@@ -473,6 +473,21 @@ function projectView(id) {
           h('p', { class: 'muted' }, `미처리 보정 요청 ${openReqCount(p)}건`)),
         h('section', { class: 'card', 'aria-label': '고객 링크' }, h('h2', null, '고객 전용 링크'),
           h('div', { class: 'linkbox' }, linkIn, h('button', { onclick: () => copyText(linkIn) }, '복사')),
+          (() => { const v = D().views[p.id]; return h('p', { class: 'muted' }, v ? `고객 열람 ${v.n}회 · 마지막 ${fmtTime(v.last)}` : '아직 고객이 링크를 열지 않았어요'); })(),
+          h('button', { class: 'small', style: 'margin-bottom:.6rem', onclick: () => {
+            const msg = `[${me().studio}] ${cu ? cu.name.replace(/ \(샘플\)$/, '') + '님, ' : ''}촬영 사진이 준비되었어요.\n아래 링크에서 사진을 보고 골라 주세요.\n${link}` + (p.linkExpires ? `\n(링크 사용 기한: ${fmtDate(p.linkExpires)}까지)` : '') + (p.linkPin ? '\n비밀번호는 따로 보내드릴게요.' : '');
+            navigator.clipboard?.writeText(msg).then(() => toast('카톡에 붙여넣을 안내 문구를 복사했어요'), () => toast('복사하지 못했어요'));
+          } }, '안내 문구 복사'),
+          h('div', { class: 'secure' }, h('h4', null, '링크 보안'),
+            h('label', { class: 'field' }, h('span', null, '비밀번호 (숫자 4~8자리, 비우면 없음)'),
+              h('input', { inputmode: 'numeric', autocomplete: 'off', maxlength: 8, value: p.linkPin || '', placeholder: '예: 고객 전화번호 뒷자리', onchange: e => {
+                const v = e.target.value.trim();
+                if (v && !/^\d{4,8}$/.test(v)) { e.target.value = p.linkPin || ''; return toast('숫자 4~8자리로 정해 주세요'); }
+                p.linkPin = v; p.history.push(hist(v ? '링크 비밀번호 설정' : '링크 비밀번호 해제')); save(); render();
+              } })),
+            h('label', { class: 'field' }, h('span', null, '링크 사용 기한 (비우면 무기한)'),
+              h('input', { type: 'date', value: p.linkExpires || '', min: todayStr(), onchange: e => { p.linkExpires = e.target.value; p.history.push(hist(p.linkExpires ? `링크 기한 ${fmtDate(p.linkExpires)}까지` : '링크 기한 해제')); save(); render(); } })),
+            h('p', { class: 'muted' }, p.linkPin ? '비밀번호는 링크와 다른 메시지로 보내면 더 안전해요.' : '비밀번호를 걸면 링크가 다른 사람에게 전달돼도 사진을 볼 수 없어요.')),
           !ME.publicUrl && /^(localhost|127\.|192\.168\.|10\.)/.test(location.hostname) && h('p', { class: 'muted' }, '지금 주소는 내부용이에요. 고객에게 보내려면 설정에서 공개 주소를 입력하세요.'),
           h('div', { class: 'chips' }, h('a', { href: '#/g/' + p.token, target: '_blank', rel: 'noopener' }, '고객 화면 미리보기'),
             h('button', { class: 'small', onclick: () => { if (confirm('새 링크를 만들면 이전 링크는 즉시 막혀요.')) { p.token = newToken(); p.history.push(hist('고객 링크 재발급')); save(); render(); } } }, '링크 재발급')),
@@ -496,7 +511,9 @@ function guideView() {
       h('h3', null, '2. 사진 올리기'),
       h('ol', null, li('프로젝트 화면의 점선 영역에 촬영 원본을 한꺼번에 끌어다 놓아요. (JPG·PNG 등 이미지, 한 장 300MB까지)'), li('올리는 동안 창을 닫지 마세요. 사진이 많으면 몇 분 걸릴 수 있어요.')),
       h('h3', null, '3. 고객에게 셀렉 열고 링크 보내기'),
-      h('ol', null, li("오른쪽 '고객에게 셀렉 열기'를 누르면 고객이 사진을 볼 수 있게 돼요. (누르기 전에는 고객에게 '준비 중'으로만 보여요)"), li("'고객 전용 링크'를 복사해 카톡·문자로 보내세요. 앱 설치도 로그인도 필요 없어요."), li("고객이 너무 많이 고르지 않게 하려면 '고객 선택 가능 장수'를 정해 두세요."), li("보내기 전에 '고객 화면 미리보기'로 고객이 보는 모습을 확인할 수 있어요.")),
+      h('ol', null, li("오른쪽 '고객에게 셀렉 열기'를 누르면 고객이 사진을 볼 수 있게 돼요. (누르기 전에는 고객에게 '준비 중'으로만 보여요)"), li("'고객 전용 링크'를 복사해 카톡·문자로 보내세요. 앱 설치도 로그인도 필요 없어요."), li("고객이 너무 많이 고르지 않게 하려면 '고객 선택 가능 장수'를 정해 두세요."), li("보내기 전에 '고객 화면 미리보기'로 고객이 보는 모습을 확인할 수 있어요."), li("'안내 문구 복사'를 누르면 인사말과 링크가 함께 복사돼 카톡에 바로 붙여넣을 수 있어요.")),
+      h('h3', null, '링크 보안 (구글 드라이브 링크 공유와 비슷해요)'),
+      h('ul', null, li('링크 주소는 추측할 수 없는 긴 무작위 문자예요. 링크를 아는 사람만 열 수 있고, 검색엔진에도 나오지 않아요.'), li("'비밀번호'를 정하면 링크가 다른 사람에게 전달돼도 비밀번호 없이는 사진을 볼 수 없어요. 고객 전화번호 뒷자리처럼 고객이 기억하기 쉬운 숫자를 쓰고, 링크와 따로 보내세요."), li("'링크 사용 기한'이 지나면 자동으로 막혀요. 새 프로젝트는 60일로 정해져 있고 언제든 바꿀 수 있어요."), li("링크가 잘못 전달됐다면 '링크 재발급'을 누르세요. 이전 링크는 바로 막혀요."), li("고객이 링크를 언제, 몇 번 열었는지 링크 카드와 대시보드 '최근 활동'에서 볼 수 있어요.")),
       h('h3', null, '4. 고객 선택 받기'),
       h('ul', null, li('고객은 ♥로 즐겨찾기, ✓로 보정할 사진을 고르고, 사진을 눌러 크게 보며 사진별 보정 요청을 적어요.'), li("'셀렉 제출하기'를 누르면 상태가 '보정 작업 중'으로 바뀌고 대시보드 '최근 활동'에 알림이 떠요. 제출 뒤에는 고객이 바꿀 수 없어요.")),
       h('h3', null, '5. 보정하고 보정본 올리기'),
@@ -573,14 +590,30 @@ async function addSample() {
 async function galleryView(token) {
   let g;
   try { g = await api('/api/g/' + token); } catch (e) {
-    return h('main', { class: 'notice', id: 'main' }, h('h1', null, '열 수 없는 링크예요'), h('p', { class: 'muted' }, '링크가 만료되었거나 스튜디오에서 비공개로 바꿨어요. 스튜디오에 문의해 주세요.'));
+    const [t, d] = e.status === 410 ? ['링크 사용 기한이 지났어요', '사진이 더 필요하시면 스튜디오에 문의해 주세요.'] : e.status === 429 ? ['잠시 후 다시 열어 주세요', e.message] : ['열 수 없는 링크예요', '주소가 바뀌었거나 스튜디오에서 비공개로 바꿨어요. 스튜디오에 문의해 주세요.'];
+    return h('main', { class: 'notice', id: 'main' }, h('h1', null, t), h('p', { class: 'muted' }, d));
+  }
+  if (g.locked) {
+    document.title = g.studio;
+    const err = h('p', { class: 'muted', role: 'alert' });
+    const input = h('input', { inputmode: 'numeric', autocomplete: 'one-time-code', maxlength: 8, 'aria-label': '비밀번호', placeholder: '숫자 비밀번호', style: 'text-align:center;letter-spacing:.4em;font-size:1.2rem' });
+    const form = h('form', { class: 'pin' }, input, h('button', { class: 'primary', type: 'submit' }, '사진 보기'), err);
+    form.addEventListener('submit', async ev => {
+      ev.preventDefault();
+      try { await api(`/api/g/${token}/unlock`, { method: 'POST', body: { pin: input.value.trim() } }); render(); }
+      catch (ex) { err.textContent = ex.message; input.select(); }
+    });
+    setTimeout(() => input.focus(), 50);
+    return h('main', { class: 'cust', id: 'main' }, h('header', null, h('span', { class: 'wordmark' }, g.studio), h('h1', null, '비공개 갤러리'),
+      h('p', { class: 'muted' }, '스튜디오에서 받은 비밀번호를 입력해 주세요.')), form);
   }
   fileUrl = (fid, thumb, dl) => `/api/g/${token}/file/${fid}?` + (thumb ? 'thumb=1&' : '') + (dl ? 'dl=' + encodeURIComponent(dl) : '');
   const p = g.project, step = STEP_OF[p.status];
   const post = (path, body) => api(`/api/g/${token}/${path}`, { method: 'POST', body: body || {} });
   document.title = `${p.title} · ${g.studio}`;
   const head = h('header', null, h('span', { class: 'wordmark' }, g.studio), h('p', { class: 'eyebrow' }, p.type || 'Photography'), h('h1', null, p.title),
-    h('ol', { class: 'steps', 'aria-label': '진행 단계' }, STEPS.map((s, i) => h('li', { class: i < step ? 'past' : i === step ? 'now' : '', 'aria-current': i === step ? 'step' : null }, s))));
+    h('ol', { class: 'steps', 'aria-label': '진행 단계' }, STEPS.map((s, i) => h('li', { class: i < step ? 'past' : i === step ? 'now' : '', 'aria-current': i === step ? 'step' : null }, s))),
+    g.expires && h('p', { class: 'muted', style: 'margin-top:.8rem;font-size:.8rem' }, `이 링크는 ${fmtDate(g.expires)}까지 열 수 있어요`));
   const main = h('main', { class: 'cust', id: 'main' }, head);
 
   if (p.status === '고객 셀렉 진행') {

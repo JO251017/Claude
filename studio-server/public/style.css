@@ -288,3 +288,6 @@ body[data-mode="gallery"] .lb .lb-side textarea { background: #fff; border-color
   .brand-text { flex-direction: row; gap: .5rem; align-items: baseline; }
   .side .motto { display: none; }
 }
+/* 링크 보안 · 고객 비밀번호 */
+.secure { border-top: 1px dotted var(--line); margin-top: .8rem; padding-top: .8rem; }
+.pin { max-width: 300px; margin: 0 auto; display: grid; gap: .6rem; text-align: center; }

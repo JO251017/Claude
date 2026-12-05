@@ -27,7 +27,12 @@ CREATE INDEX IF NOT EXISTS docs_acc ON docs (account_id, kind);
 CREATE UNIQUE INDEX IF NOT EXISTS docs_token ON docs (token) WHERE token IS NOT NULL;
 CREATE TABLE IF NOT EXISTS files (id TEXT PRIMARY KEY, account_id TEXT NOT NULL, size INTEGER NOT NULL, mime TEXT NOT NULL, has_thumb INTEGER NOT NULL DEFAULT 0);
 CREATE TABLE IF NOT EXISTS activity (id INTEGER PRIMARY KEY AUTOINCREMENT, account_id TEXT NOT NULL, at INTEGER NOT NULL, text TEXT NOT NULL, pid TEXT);
+CREATE TABLE IF NOT EXISTS link_views (pid TEXT PRIMARY KEY, account_id TEXT NOT NULL, n INTEGER NOT NULL DEFAULT 0, last INTEGER NOT NULL DEFAULT 0);
 `);
+/* 고객 링크 잠금 쿠키 서명용 비밀키 (데이터 폴더에 한 번 만들어 보관) */
+const SECRET_FILE = path.join(DATA, 'secret.key');
+if (!fs.existsSync(SECRET_FILE)) fs.writeFileSync(SECRET_FILE, crypto.randomBytes(32).toString('hex'), { mode: 0o600 });
+const SECRET = fs.readFileSync(SECRET_FILE, 'utf8').trim();
 const q = (sql) => db.prepare(sql);
 
 /* ───────── 유틸 ───────── */
@@ -57,7 +62,7 @@ const isHttps = req => req.socket.encrypted || (TRUST_PROXY && req.headers['x-fo
 
 /* 로그인 시도 제한 */
 const fails = new Map();
-function failCheck(ip) { const f = fails.get(ip); if (f && Date.now() - f.t < 600000 && f.n >= 10) throw httpErr(429, '시도가 너무 많아요. 10분 뒤에 다시 해 주세요'); }
+function failCheck(key, max = 10) { const f = fails.get(key); if (f && Date.now() - f.t < 600000 && f.n >= max) throw httpErr(429, '시도가 너무 많아요. 10분 뒤에 다시 해 주세요'); }
 function failAdd(ip) { const f = fails.get(ip); fails.set(ip, f && Date.now() - f.t < 600000 ? { n: f.n + 1, t: f.t } : { n: 1, t: Date.now() }); }
 
 /* ───────── 인증 ───────── */
@@ -129,12 +134,22 @@ function serveFile(req, res, id, { thumb, dl, name }) {
 
 /* ───────── 문서 (고객·프로젝트) ───────── */
 function projectFids(p) { return (p.photos || []).flatMap(ph => [ph.fid, ...(ph.finals || []).map(f => f.fid)]).filter(Boolean); }
-function getProjectByToken(token) {
-  if (!TOKEN_RE.test(token)) throw httpErr(404, '열 수 없는 링크예요');
-  const row = q("SELECT * FROM docs WHERE kind = 'project' AND token = ?").get(token);
+const todayKST = () => new Date().toLocaleDateString('sv-SE', { timeZone: 'Asia/Seoul' });
+function getProjectByToken(token, ip) {
+  failCheck('g:' + ip, 20); // 링크 주소를 무작위로 찔러보는 것 차단
+  const row = TOKEN_RE.test(token) && q("SELECT * FROM docs WHERE kind = 'project' AND token = ?").get(token);
   const p = row && JSON.parse(row.json);
-  if (!p || !p.linkOn) throw httpErr(404, '열 수 없는 링크예요');
+  if (!p || !p.linkOn) { failAdd('g:' + ip); throw httpErr(404, '열 수 없는 링크예요'); }
+  if (p.linkExpires && todayKST() > p.linkExpires) throw httpErr(410, '링크 사용 기한이 지났어요');
   return { row, p };
+}
+/* PIN 잠금: PIN이 맞으면 이 링크 전용 쿠키(서명)를 줘서 30일간 다시 묻지 않음. PIN이 바뀌면 쿠키 무효 */
+const pinSig = (token, pin) => crypto.createHmac('sha256', SECRET).update(token + ':' + pin).digest('hex');
+const pinCookie = token => 'g' + token.slice(0, 12);
+function unlocked(req, token, p) {
+  if (!p.linkPin) return true;
+  const got = Buffer.from(String(parseCookies(req)[pinCookie(token)] || '')), want = Buffer.from(pinSig(token, p.linkPin));
+  return got.length === want.length && crypto.timingSafeEqual(got, want);
 }
 function saveProject(row, p) { q('UPDATE docs SET json = ?, rev = rev + 1 WHERE id = ?').run(JSON.stringify(p), row.id); }
 function addActivity(accountId, text, pid) { q('INSERT INTO activity (account_id, at, text, pid) VALUES (?,?,?,?)').run(accountId, Date.now(), text, pid); }
@@ -196,9 +211,26 @@ async function api(req, res, url) {
 
   /* 고객 공개 API — 링크 토큰으로만 접근 */
   if (parts[0] === 'g') {
-    const { row, p } = getProjectByToken(parts[1]);
+    const token = parts[1], { row, p } = getProjectByToken(token, ip);
     const acc = q('SELECT * FROM accounts WHERE id = ?').get(row.account_id);
-    if (parts.length === 2 && m === 'GET') return send(res, 200, { studio: acc.studio, project: publicProject(p) });
+    if (parts[2] === 'unlock' && m === 'POST') {
+      failCheck('pin:' + ip, 8); failCheck('pin:' + token, 30);
+      const pin = String((await readJson(req)).pin || '');
+      const a = Buffer.from(pinSig(token, pin)), b = Buffer.from(pinSig(token, p.linkPin || ''));
+      if (!p.linkPin || !crypto.timingSafeEqual(a, b)) { failAdd('pin:' + ip); failAdd('pin:' + token); throw httpErr(401, '비밀번호가 맞지 않아요'); }
+      res.setHeader('Set-Cookie', `${pinCookie(token)}=${pinSig(token, p.linkPin)}; HttpOnly; SameSite=Lax; Path=/api/g/${token}; Max-Age=${30 * 86400}${isHttps(req) ? '; Secure' : ''}`);
+      return send(res, 200, { ok: true });
+    }
+    if (!unlocked(req, token, p)) {
+      if (parts.length === 2 && m === 'GET') return send(res, 200, { studio: acc.studio, locked: true });
+      throw httpErr(401, '비밀번호를 먼저 입력해 주세요');
+    }
+    if (parts.length === 2 && m === 'GET') {
+      const v = q('SELECT last FROM link_views WHERE pid = ?').get(p.id);
+      if (!v || Date.now() - v.last > 6 * 3600e3) addActivity(row.account_id, `${p.title}: 고객이 링크를 열었어요`, p.id);
+      q('INSERT INTO link_views (pid, account_id, n, last) VALUES (?,?,1,?) ON CONFLICT(pid) DO UPDATE SET n = n + 1, last = excluded.last').run(p.id, row.account_id, Date.now());
+      return send(res, 200, { studio: acc.studio, project: publicProject(p), expires: p.linkExpires || '' });
+    }
     if (parts[2] === 'file' && m === 'GET') {
       const dl = url.searchParams.get('dl');
       if (!fileAllowed(p, parts[3], !!dl)) throw httpErr(404, '파일을 찾을 수 없어요');
@@ -254,6 +286,7 @@ async function api(req, res, url) {
       customers: pick('customer'), projects: pick('project'),
       activity: q('SELECT at, text, pid FROM activity WHERE account_id = ? ORDER BY id DESC LIMIT 30').all(acc.id),
       usage: q('SELECT COALESCE(SUM(size), 0) AS n FROM files WHERE account_id = ?').get(acc.id).n,
+      views: Object.fromEntries(q('SELECT pid, n, last FROM link_views WHERE account_id = ?').all(acc.id).map(v => [v.pid, { n: v.n, last: v.last }])),
     });
   }
   if (parts[0] === 'docs') {
@@ -307,7 +340,7 @@ async function api(req, res, url) {
 const TYPES = { '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.ico': 'image/x-icon' };
 const SEC = {
   'Content-Security-Policy': "default-src 'self'; img-src 'self' blob: data:; style-src 'self' 'unsafe-inline'; script-src 'self'; frame-ancestors 'none'",
-  'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer',
+  'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer', 'X-Robots-Tag': 'noindex, nofollow',
 };
 function serveStatic(req, res, pathname) {
   const rel = pathname === '/' ? 'index.html' : decodeURIComponent(pathname).replace(/^\/+/, '');
@@ -317,6 +350,7 @@ function serveStatic(req, res, pathname) {
   fs.createReadStream(p).pipe(res);
 }
 const server = http.createServer(async (req, res) => {
+  res.setHeader('X-Robots-Tag', 'noindex, nofollow'); // 검색엔진에 고객 사진·링크가 잡히지 않게
   try {
     const url = new URL(req.url, 'http://x');
     if (url.pathname.startsWith('/api/')) return await api(req, res, url);
