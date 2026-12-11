@@ -1,6 +1,6 @@
 // 고객 화면: 목록(#/), 상세(#/stay/슬러그), 대기 신청(#/waitlist?stay=슬러그)
 import { PURPOSES, REGIONS, CITIES, CARRIERS, SIGNAL, E_GRADES, P_GRADES } from './data.js';
-import { esc, estimateMinutes, formatMinutes, priceText, filterAndSort, isMeasured, isHttpsUrl } from './logic.js';
+import { esc, estimateMinutes, formatMinutes, priceText, filterAndSort, isMeasured, isHttpsUrl, E_PLAIN, roomSignalText } from './logic.js';
 import * as store from './store.js';
 
 const main = document.getElementById('main');
@@ -35,8 +35,14 @@ async function stays() {
 }
 
 // ---------- 공통 조각 ----------
-const badgeE = (g) => `<span class="badge badge-e" data-e="${esc(g)}" title="${esc(E_GRADES[g] || '')}">통신 ${esc(g)}</span>`;
-const badgeP = (g) => `<span class="badge badge-p" title="${esc(P_GRADES[g] || '')}">프로그램 ${esc(g)}</span>`;
+function meter(g) {
+  const p = E_PLAIN[g] || E_PLAIN['측정 전'];
+  const bars = [1, 2, 3, 4].map((i) => `<i class="${i <= p.bars ? '' : 'off'}"></i>`).join('');
+  return `<div class="meter" aria-label="신호 등급 ${esc(g)}: ${esc(p.label)}">
+    <span class="bars ${p.bars ? '' : 'unknown'}" aria-hidden="true">${bars}</span>
+    <span class="grade"><b>${esc(g === '측정 전' ? '측정 전' : g)}</b>${esc(p.label)}</span></div>`;
+}
+const badgeP = (g) => `<span class="badge" title="${esc(P_GRADES[g] || '')}">프로그램 ${esc(g)}</span>`;
 const exampleTag = (s) => (s.status === '예시' ? '<span class="tag-example">예시</span>' : '');
 
 function travelText(s) {
@@ -48,19 +54,19 @@ function travelText(s) {
 async function renderList() {
   const all = await stays();
   main.innerHTML = `
-    <section class="panel glass from-panel" aria-label="출발 위치">
+    <section class="from-panel" aria-label="출발 위치">
       <div class="from-row">
         <label for="from-city">출발</label>
         <select id="from-city">
           ${from.kind === 'geo' ? '<option value="__geo" selected>현재 위치</option>' : ''}
           ${CITIES.map((c) => `<option value="${esc(c.name)}" ${from.kind === 'city' && from.name === c.name ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}
         </select>
-        <button type="button" class="btn btn-ghost" id="use-geo">현재 위치 사용</button>
+        <button type="button" class="linkbtn" id="use-geo">현재 위치로</button>
       </div>
-      <p class="hint" id="geo-msg">이동 시간은 직선거리 기준 추정입니다(도로 보정 1.3배, 평균 시속 70km). 실제 경로와 다를 수 있습니다.</p>
+      <p class="hint" id="geo-msg">이동 시간은 직선거리로 어림한 값입니다. 실제 길과 다를 수 있습니다.</p>
     </section>
 
-    <section class="panel glass" aria-label="검색과 필터">
+    <section aria-label="검색과 필터">
       <div class="search-row">
         <label class="sr-only" for="q">숙소 검색</label>
         <input id="q" type="search" placeholder="지역, 숙소 이름, 키워드로 찾기" value="${esc(opt.q)}" />
@@ -118,12 +124,12 @@ async function renderList() {
 
     <ul class="cards" id="cards"></ul>
 
-    <section class="panel glass legend" aria-label="등급 안내">
-      <h2>등급은 이렇게 매깁니다</h2>
-      <p class="hint">통신 등급(E)과 프로그램 등급(P)은 따로 표시하고 합산하지 않습니다.</p>
+    <section class="legend" aria-label="등급 안내">
+      <h2>신호 등급</h2>
+      <p class="hint">막대가 적을수록 덜 터집니다. 프로그램 등급(P)은 따로 매기고 합치지 않습니다.</p>
       <div class="legend-grid">
-        <dl>${Object.entries(E_GRADES).map(([k, v]) => `<dt>${badgeE(k)}</dt><dd>${esc(v)}</dd>`).join('')}</dl>
-        <dl>${Object.entries(P_GRADES).map(([k, v]) => `<dt>${badgeP(k)}</dt><dd>${esc(v)}</dd>`).join('')}</dl>
+        <dl>${['E3', 'E2', 'E1', 'E0', '측정 전'].map((k) => `<dt>${esc(k)} · ${esc(E_PLAIN[k].label)}</dt><dd>${esc(E_GRADES[k])}</dd>`).join('')}</dl>
+        <dl>${Object.entries(P_GRADES).map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join('')}</dl>
       </div>
     </section>
   `;
@@ -137,21 +143,17 @@ async function renderList() {
           .map(
             (s) => `
         <li>
-          <a class="card glass" href="#/stay/${encodeURIComponent(s.slug)}">
-            <div class="card-top">
-              <h3>${esc(s.name)} ${exampleTag(s)}</h3>
-              <p class="muted">${esc(s.region)} ${esc(s.area || '')}${s._min != null ? ` · ${esc(from.name)}에서 ${formatMinutes(s._min)}` : ''}</p>
-            </div>
-            <div class="badges">${badgeE(s.eGrade)} ${badgeP(s.pGrade)} ${s.detoxKit ? '<span class="badge badge-soft">키트</span>' : ''} ${
-              isMeasured(s) ? '' : '<span class="badge badge-soft">실측 전</span>'
-            }</div>
-            <p class="card-summary">${esc(s.summary || '')}</p>
-            <p class="card-foot"><span>${esc(priceText(s))}</span><span class="muted">${(s.purposes || []).map(purposeLabel).map(esc).join(' · ')}</span></p>
+          <a class="card" href="#/stay/${encodeURIComponent(s.slug)}">
+            ${meter(s.eGrade)}
+            <h3 class="card-name">${esc(s.name)}${exampleTag(s)}</h3>
+            <p class="card-meta">${esc(s.region)} ${esc(s.area || '')}${s._min != null ? ` · ${esc(from.name)}에서 ${formatMinutes(s._min)}` : ''}</p>
+            <p class="card-signal">${esc(roomSignalText(s))}${s.hasWifi ? (s.wifiCanOff ? ' · Wi-Fi 끌 수 있음' : ' · Wi-Fi 있음') : ' · Wi-Fi 없음'}</p>
+            <p class="card-foot">${esc(priceText(s))}${s.detoxKit ? ' · 휴대폰 보관함·키트' : ''}</p>
           </a>
         </li>`,
           )
           .join('')
-      : '<li class="empty glass">조건에 맞는 숙소가 없습니다. 필터를 줄여 보세요.</li>';
+      : '<li class="empty">조건에 맞는 숙소가 없습니다. 필터를 몇 개 풀어 보세요.</li>';
   };
   draw();
 
@@ -223,7 +225,7 @@ function hasFilters() {
 async function renderDetail(slug) {
   const s = (await stays()).find((x) => x.slug === slug) || (await store.getStay(slug));
   if (!s) {
-    main.innerHTML = `<section class="panel glass"><h2>숙소를 찾을 수 없습니다</h2><p><a href="#/">목록으로 돌아가기</a></p></section>`;
+    main.innerHTML = `<section><h2>숙소를 찾을 수 없습니다</h2><p><a href="#/">목록으로 돌아가기</a></p></section>`;
     return;
   }
   document.title = `${s.name} · 디스어피어`;
@@ -240,53 +242,56 @@ async function renderDetail(slug) {
   main.innerHTML = `
     <p class="back"><a href="#/">← 목록</a></p>
     <article class="detail">
-      <section class="panel glass">
-        <h2 class="detail-title">${esc(s.name)} ${exampleTag(s)}</h2>
-        <p class="muted">${esc(s.region)} ${esc(s.area || '')} · ${esc(priceText(s))}${travelText(s) ? ` · ${travelText(s)}(추정)` : ''}</p>
-        <p>${esc(s.summary || '')}</p>
-        <div class="grade-boxes">
-          <div class="grade-box">${badgeE(s.eGrade)}<p>${esc(E_GRADES[s.eGrade] || '')}</p></div>
-          <div class="grade-box">${badgeP(s.pGrade)}<p>${esc(P_GRADES[s.pGrade] || '')}</p></div>
+      <section class="detail-head">
+        <h2 class="detail-title">${esc(s.name)}${exampleTag(s)}</h2>
+        <p class="muted">${esc(s.region)} ${esc(s.area || '')} · ${esc(priceText(s))}${travelText(s) ? ` · ${travelText(s)}(어림)` : ''}</p>
+        <div class="verdict">
+          ${meter(s.eGrade)}
+          <div>
+            <p class="big">${esc(roomSignalText(s))}</p>
+            <p class="muted">${esc(E_GRADES[s.eGrade] || '')}</p>
+          </div>
         </div>
         <ul class="facts">
-          <li>Wi-Fi: <strong>${s.hasWifi ? (s.wifiCanOff ? '있음(끌 수 있음)' : '있음') : '없음'}</strong></li>
-          <li>TV: <strong>${s.hasTv ? '있음' : '없음'}</strong></li>
-          <li>디톡스 키트: <strong>${s.detoxKit ? '있음' : '없음'}</strong></li>
+          <li>Wi-Fi <strong>${s.hasWifi ? (s.wifiCanOff ? '있음, 끌 수 있음' : '있음') : '없음'}</strong></li>
+          <li>TV <strong>${s.hasTv ? '있음' : '없음'}</strong></li>
+          <li>프로그램 <strong>${esc(s.pGrade)}</strong> ${esc(P_GRADES[s.pGrade] || '')}</li>
         </ul>
+        <p>${esc(s.summary || '')}</p>
       </section>
 
-      <section class="panel glass">
-        <h3>장소별 통신 실측</h3>
+      <section>
+        <h3>장소별 신호</h3>
         ${
           places.length
-            ? `<p class="hint">측정일 ${esc(s.measuredAt || '확인 필요')} · 통화 가능 여부와 내려받기 속도</p>
+            ? `<p class="hint">${esc(s.measuredAt || '측정일 확인 필요')} 측정 · 통화 가능 여부와 내려받기 속도</p>
           <div class="table-wrap"><table class="signal">
             <thead><tr><th scope="col">장소</th>${CARRIERS.map((c) => `<th scope="col">${c}</th>`).join('')}</tr></thead>
             <tbody>${places.map((p) => `<tr><th scope="row">${esc(p)}</th>${CARRIERS.map((c) => cell(p, c)).join('')}</tr>`).join('')}</tbody>
           </table></div>`
-            : '<p class="muted">아직 직접 재지 않았습니다. 실측 후 등급을 매기겠습니다.</p>'
+            : '<p class="muted">아직 재지 않았습니다. 직접 잰 뒤에 등급을 매깁니다.</p>'
         }
       </section>
 
-      <section class="panel glass">
-        <h3>디톡스 구성</h3>
+      <section>
+        <h3>머무는 동안 있는 것</h3>
         ${list(s.packageItems)}
-        <p class="hint">숙박과 구성은 숙소가 직접 제공합니다. 이 서비스는 상품을 판매하지 않습니다.</p>
+        <p class="hint">숙소가 직접 제공합니다. 디스어피어는 상품을 팔지 않습니다.</p>
       </section>
 
-      <section class="panel glass two-col">
+      <section class="two-col">
+        <div><h3>급할 때 연락되는 곳</h3><p>${esc(s.emergency || '정보 없음')}</p></div>
         <div><h3>가는 길</h3><p>${esc(s.directions || '정보 없음')}</p></div>
-        <div><h3>비상 연락·신호 되는 곳</h3><p>${esc(s.emergency || '정보 없음')}</p></div>
       </section>
 
-      <section class="panel glass two-col">
+      <section class="two-col">
         <div><h3>이런 분께 맞습니다</h3>${list(s.goodFor)}</div>
-        <div><h3>이런 분께는 안 맞습니다</h3>${list(s.notFor)}</div>
+        <div><h3>이런 분은 다시 생각해 보세요</h3>${list(s.notFor)}</div>
       </section>
 
-      <section class="panel glass book" id="book">
-        <h3>예약은 숙소에서 합니다</h3>
-        <p>예약할 때 아래 <strong>예약 코드</strong>를 숙소에 알려 주세요. 요금과 조건은 숙소 안내를 따릅니다.</p>
+      <section class="book" id="book">
+        <h3>예약</h3>
+        <p class="muted">예약과 결제는 숙소에서 합니다. 예약할 때 아래 코드를 알려 주세요. 요금과 조건은 숙소 안내를 따릅니다.</p>
         <p class="code-box"><span>예약 코드</span><strong id="code">${esc(s.bookingCode)}</strong>
           <button type="button" class="btn btn-ghost btn-sm" id="copy">복사</button></p>
         ${
@@ -296,7 +301,7 @@ async function renderDetail(slug) {
             : `<p class="contact">예약 페이지가 없는 숙소입니다. 연락처: <strong>${esc(s.contact || '확인 필요')}</strong></p>`
         }
         ${canBook && s.contact ? `<p class="hint">연락처: ${esc(s.contact)}</p>` : ''}
-        <a class="btn btn-ghost btn-block" href="#/waitlist?stay=${encodeURIComponent(s.slug)}">원하는 날짜가 없나요? 대기 신청하기</a>
+        <a class="btn btn-ghost btn-block" href="#/waitlist?stay=${encodeURIComponent(s.slug)}">원하는 날짜가 없으면 대기 신청</a>
       </section>
     </article>
   `;
@@ -319,9 +324,9 @@ async function renderWaitlist(params) {
   const pre = params.get('stay') || '';
   main.innerHTML = `
     <p class="back"><a href="${pre ? `#/stay/${encodeURIComponent(pre)}` : '#/'}">← 돌아가기</a></p>
-    <section class="panel glass">
+    <section>
       <h2>대기 신청</h2>
-      <p class="muted">원하는 시기에 자리가 나거나 비슷한 숙소가 생기면 연락드립니다. 로그인은 필요 없습니다.</p>
+      <p class="muted">자리가 나거나 비슷한 숙소가 생기면 한 번 연락드립니다. 로그인은 필요 없습니다.</p>
       <form id="wform" class="form" novalidate>
         <label>관심 숙소
           <select name="stay">
@@ -403,14 +408,15 @@ async function route() {
   const hash = location.hash.slice(1) || '/';
   const [path, qs] = hash.split('?');
   const params = new URLSearchParams(qs || '');
-  document.title = '디스어피어 · 통신 상태를 직접 잰 디지털 디톡스 숙소';
+  document.title = '디스어피어 · 휴대폰이 잘 안 터지는 숙소';
+  document.body.dataset.route = path.startsWith('/stay/') || path === '/waitlist' ? 'sub' : 'list';
   try {
     if (path.startsWith('/stay/')) await renderDetail(decodeURIComponent(path.slice(6)));
     else if (path === '/waitlist') await renderWaitlist(params);
     else await renderList();
   } catch (e) {
     console.error(e);
-    main.innerHTML = `<section class="panel glass"><h2>불러오지 못했습니다</h2><p class="muted">잠시 후 다시 시도해 주세요.</p></section>`;
+    main.innerHTML = `<section><h2>불러오지 못했습니다</h2><p class="muted">잠시 후 다시 시도해 주세요.</p></section>`;
   }
 }
 window.addEventListener('hashchange', route);

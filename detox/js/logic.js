@@ -142,3 +142,27 @@ export function toCsv(rows, headers) {
   for (const r of rows) lines.push(headers.map((h) => cell(typeof h.get === 'function' ? h.get(r) : r[h.key])).join(','));
   return '﻿' + lines.join('\r\n');
 }
+
+// 등급을 사람 말로: 막대 수(적을수록 덜 터짐)와 짧은 이름
+export const E_PLAIN = {
+  E3: { bars: 1, label: '거의 안 터짐' },
+  E2: { bars: 2, label: '잘 안 터짐' },
+  E1: { bars: 3, label: '스스로 끄는 곳' },
+  E0: { bars: 4, label: '잘 터짐' },
+  '측정 전': { bars: 0, label: '아직 안 잼' },
+};
+
+// 객실 실측을 한 문장으로
+export function roomSignalText(stay) {
+  const room = (stay.measurements || []).filter((m) => m.place === '객실');
+  if (!room.length) return '객실 신호 아직 안 잼';
+  const none = room.filter((m) => m.status === 'none').length;
+  const weak = room.filter((m) => m.status === 'weak').length;
+  const n = room.length;
+  if (none === n) return `객실에서 ${n}사 모두 안 터짐`;
+  if (none + weak === 0) return `객실에서 ${n}사 모두 잘 터짐`;
+  const parts = [];
+  if (none) parts.push(`${none}곳 안 터짐`);
+  if (weak) parts.push(`${weak}곳 약함`);
+  return `객실에서 ${n}사 중 ${parts.join(', ')}`;
+}
