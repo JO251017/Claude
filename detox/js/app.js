@@ -226,7 +226,7 @@ async function renderDetail(slug) {
     main.innerHTML = `<section class="panel glass"><h2>숙소를 찾을 수 없습니다</h2><p><a href="#/">목록으로 돌아가기</a></p></section>`;
     return;
   }
-  document.title = `${s.name} · 숲결`;
+  document.title = `${s.name} · 디스어피어`;
   const places = [...new Set((s.measurements || []).map((m) => m.place))];
   const cell = (place, carrier) => {
     const m = s.measurements.find((x) => x.place === place && x.carrier === carrier);
@@ -403,7 +403,7 @@ async function route() {
   const hash = location.hash.slice(1) || '/';
   const [path, qs] = hash.split('?');
   const params = new URLSearchParams(qs || '');
-  document.title = '숲결 · 통신 상태를 직접 잰 디지털 디톡스 숙소';
+  document.title = '디스어피어 · 통신 상태를 직접 잰 디지털 디톡스 숙소';
   try {
     if (path.startsWith('/stay/')) await renderDetail(decodeURIComponent(path.slice(6)));
     else if (path === '/waitlist') await renderWaitlist(params);
