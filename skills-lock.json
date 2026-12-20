@@ -20,6 +20,12 @@
       "sourceType": "github",
       "skillPath": "agent-skill/Scrapling-Skill/SKILL.md",
       "computedHash": "ed11cfd7acb12eaf31a2335dfc19555697cffe6fcd7f021b20da31c699c14213"
+    },
+    "web-design-guidelines": {
+      "source": "vercel-labs/agent-skills",
+      "sourceType": "github",
+      "skillPath": "skills/web-design-guidelines/SKILL.md",
+      "computedHash": ""
     }
   }
 }
