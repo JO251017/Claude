@@ -1,0 +1,236 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>독서 단어 메모</title>
+<meta name="theme-color" content="#1f3a34">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fbfaf6,#141816);--card:light-dark(#fff,#1d2321);--ink:light-dark(#1b1f1d,#e9ece9);--sub:light-dark(#5d6661,#a2aca6);--line:light-dark(#dfe2dc,#2e3632);--main:#1f3a34;--acc:light-dark(#c8522c,#ef8a63)}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.6 "Noto Sans KR",system-ui,sans-serif;overflow-x:clip}
+header{background:var(--main);color:#f3f1ea;padding:12px 14px;display:flex;gap:8px;align-items:center;position:sticky;top:0;z-index:5}
+header h1{font-size:18px;margin:0;flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+button,select,input,textarea{font:inherit;color:inherit}
+button{min-height:44px;padding:0 14px;border-radius:10px;border:1px solid var(--line);background:var(--card);cursor:pointer}
+header button,header select{background:#2c4e46;border-color:#3d6158;color:#f3f1ea}
+header select{min-height:44px;border-radius:10px;padding:0 8px;max-width:45%}
+button.pri{background:var(--acc);border-color:var(--acc);color:#fff;font-weight:600}
+:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+main{padding:12px 14px 120px;max-width:760px;margin:0 auto}
+nav{display:flex;gap:6px;margin-bottom:10px}
+nav button{flex:1}
+nav button[aria-selected=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+textarea{width:100%;min-height:42vh;padding:12px;border-radius:12px;border:1px solid var(--line);background:var(--card);font-size:17px;resize:vertical}
+input{width:100%;min-height:44px;padding:8px 12px;border-radius:10px;border:1px solid var(--line);background:var(--card);font-size:16px}
+.hint{color:var(--sub);font-size:14px;margin:6px 0 12px}
+.bar{display:flex;gap:8px;flex-wrap:wrap;margin:10px 0}
+.bar button{flex:1 1 auto}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px;margin:12px 0}
+.card h2{margin:0 0 6px;font-size:24px;line-height:1.2}
+.card dl{margin:0}.card dt{font-weight:600;color:var(--acc);font-size:14px;margin-top:8px}.card dd{margin:2px 0 0}
+.chat p{margin:6px 0}.chat .me{color:var(--sub)}
+.row{display:flex;justify-content:space-between;gap:8px;align-items:baseline;border-bottom:1px solid var(--line);padding:10px 0}
+.row b{font-size:18px}.row span{color:var(--sub);font-size:14px}
+.err{color:var(--acc)}
+dialog{border:0;border-radius:16px;padding:18px;max-width:420px;width:92vw;background:var(--card);color:var(--ink)}
+dialog::backdrop{background:#0008}
+label{display:block;font-weight:600;margin:10px 0 4px;font-size:15px}
+.wait{color:var(--sub)}
+@media (prefers-reduced-motion:no-preference){.card{animation:in .2s ease-out}@keyframes in{from{opacity:0;transform:translateY(6px)}}}
+</style>
+</head>
+<body>
+<header>
+  <h1>독서 단어 메모</h1>
+  <select id="book" aria-label="책 선택"></select>
+  <button id="addBook" aria-label="새 책 추가">＋책</button>
+  <button id="openSet" aria-label="설정">설정</button>
+</header>
+<main>
+  <nav role="tablist">
+    <button role="tab" id="tabMemo" aria-selected="true">메모</button>
+    <button role="tab" id="tabWords" aria-selected="false">단어장</button>
+  </nav>
+
+  <section id="memoView">
+    <textarea id="memo" placeholder="읽으면서 메모하세요. 모르는 단어는 선택 후 [단어 해설], 또는 ?단어 처럼 적고 버튼을 누르세요."></textarea>
+    <p class="hint">단어를 길게 눌러 선택 → [단어 해설]. 선택이 없으면 마지막 <b>?단어</b>를 찾습니다. 메모 앞뒤 문장이 문맥으로 함께 갑니다.</p>
+    <div class="bar">
+      <button class="pri" id="ask">단어 해설</button>
+      <input id="direct" placeholder="또는 단어 직접 입력" aria-label="단어 직접 입력" style="flex:1 1 160px">
+    </div>
+    <div id="out" aria-live="polite"></div>
+  </section>
+
+  <section id="wordsView" hidden>
+    <div class="bar"><button id="copyWords">단어장 복사 (Notion 붙여넣기용)</button></div>
+    <div id="list"></div>
+  </section>
+</main>
+
+<dialog id="setDlg">
+  <form id="setForm" method="dialog">
+    <h2 style="margin:0 0 4px">설정</h2>
+    <p class="hint">API 키는 이 기기 브라우저에만 저장되고 Google로만 전송됩니다.</p>
+    <label for="key">Gemini API 키</label>
+    <input id="key" type="password" autocomplete="off" placeholder="AIza...">
+    <label for="model">모델</label>
+    <input id="model" placeholder="gemini-3.1-flash-lite">
+    <div class="bar"><button type="button" id="closeSet">닫기</button><button class="pri" id="saveSet">저장</button></div>
+  </form>
+</dialog>
+
+<dialog id="bookDlg">
+  <form id="bookForm" method="dialog">
+    <h2 style="margin:0 0 4px">새 책</h2>
+    <label for="bTitle">제목</label><input id="bTitle" required>
+    <label for="bGenre">장르 (선택)</label><input id="bGenre" placeholder="예: 소설, 경제, 철학">
+    <div class="bar"><button type="button" id="closeBook">취소</button><button class="pri" id="saveBook">추가</button></div>
+  </form>
+</dialog>
+
+<script>
+{
+const $ = id => document.getElementById(id);
+const KEY = 'wordmemo.v1';
+const DEFAULT_MODEL = 'gemini-3.1-flash-lite';
+
+const load = () => { try { return JSON.parse(localStorage.getItem(KEY)) || null; } catch { return null; } };
+let S = load() || { key: '', model: DEFAULT_MODEL, cur: 'b1', books: [{ id: 'b1', title: '기본 노트', genre: '', memo: '', words: [] }] };
+const save = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch {} };
+const book = () => S.books.find(b => b.id === S.cur) || S.books[0];
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+function renderBooks() {
+  $('book').innerHTML = S.books.map(b => `<option value="${esc(b.id)}"${b.id === S.cur ? ' selected' : ''}>${esc(b.title)}</option>`).join('');
+  $('memo').value = book().memo;
+  $('out').innerHTML = '';
+  renderWords();
+}
+function renderWords() {
+  const w = book().words;
+  $('list').innerHTML = w.length ? w.slice().reverse().map(x =>
+    `<div class="row"><div><b>${esc(x.word)}</b><div>${esc(x.meaning)}</div></div><span>${esc(x.date)}</span></div>`).join('')
+    : '<p class="hint">아직 저장된 단어가 없습니다.</p>';
+}
+
+// 대상 단어 + 문맥 찾기
+function target() {
+  const t = $('memo'), v = t.value;
+  const direct = $('direct').value.trim();
+  let word = '', pos = t.selectionStart;
+  if (direct) word = direct;
+  else if (t.selectionEnd > t.selectionStart) word = v.slice(t.selectionStart, t.selectionEnd).trim();
+  else {
+    const m = [...v.matchAll(/\?([^\s?.,!]+)/g)].pop();
+    if (m) { word = m[1]; pos = m.index; }
+  }
+  const ctx = v.slice(Math.max(0, pos - 300), pos + 300);
+  return { word, ctx };
+}
+
+const schema = {
+  type: 'OBJECT',
+  properties: {
+    word: { type: 'STRING' }, meaning: { type: 'STRING' }, analogy: { type: 'STRING' },
+    nuance: { type: 'STRING' }, similar: { type: 'STRING' }
+  },
+  required: ['word', 'meaning', 'analogy', 'nuance', 'similar']
+};
+
+async function gemini(contents, json) {
+  if (!S.key) { $('setDlg').showModal(); throw new Error('설정에서 Gemini API 키를 먼저 입력하세요.'); }
+  const body = { contents, generationConfig: { maxOutputTokens: 600 } };
+  if (json) Object.assign(body.generationConfig, { responseMimeType: 'application/json', responseSchema: schema });
+  const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(S.model || DEFAULT_MODEL)}:generateContent`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': S.key }, body: JSON.stringify(body)
+  });
+  const d = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(d.error?.message || `요청 실패 (${r.status})`);
+  const text = d.candidates?.[0]?.content?.parts?.map(p => p.text || '').join('') || '';
+  if (!text) throw new Error('빈 응답입니다. 잠시 후 다시 시도하세요.');
+  return text;
+}
+
+let thread = null; // 현재 카드의 대화 기록
+
+async function ask() {
+  const { word, ctx } = target();
+  if (!word) { $('out').innerHTML = '<p class="err">단어를 선택하거나 ?단어 로 표시하세요.</p>'; return; }
+  const b = book();
+  const prompt = `너는 독서 도우미야. 책: "${b.title}"${b.genre ? ` (${b.genre})` : ''}.
+대상 단어: "${word}"
+독자의 메모(문맥): """${ctx}"""
+한국어로, 각 항목 1~2문장: meaning=핵심 뜻, analogy=중학생도 이해할 일상 비유, nuance=이 책·문맥에서의 뉘앙스, similar=비슷한 말 1~2개와 차이.`;
+  $('out').innerHTML = `<p class="wait">“${esc(word)}” 해설 중…</p>`;
+  try {
+    const raw = await gemini([{ role: 'user', parts: [{ text: prompt }] }], true);
+    const x = JSON.parse(raw);
+    thread = [{ role: 'user', parts: [{ text: prompt }] }, { role: 'model', parts: [{ text: raw }] }];
+    b.words.push({ word: x.word || word, meaning: x.meaning, analogy: x.analogy, nuance: x.nuance, similar: x.similar, date: new Date().toLocaleDateString('ko-KR') });
+    save(); renderWords();
+    $('direct').value = '';
+    $('out').innerHTML = `<article class="card">
+      <h2>${esc(x.word || word)}</h2>
+      <dl><dt>뜻</dt><dd>${esc(x.meaning)}</dd><dt>비유</dt><dd>${esc(x.analogy)}</dd>
+      <dt>문맥상 뉘앙스</dt><dd>${esc(x.nuance)}</dd><dt>비슷한 말</dt><dd>${esc(x.similar)}</dd></dl>
+      <div class="chat" id="chat"></div>
+      <form class="bar" id="fForm"><input id="follow" placeholder="더 물어보기 (예: 예문 하나 더)" aria-label="추가 질문" style="flex:1 1 160px"><button class="pri">묻기</button></form>
+    </article>`;
+    $('fForm').addEventListener('submit', follow);
+  } catch (e) { $('out').innerHTML = `<p class="err">${esc(e.message)}</p>`; }
+}
+
+async function follow(e) {
+  e.preventDefault();
+  const q = $('follow').value.trim(); if (!q || !thread) return;
+  $('follow').value = '';
+  const chat = $('chat');
+  chat.insertAdjacentHTML('beforeend', `<p class="me">나: ${esc(q)}</p><p class="wait" id="pend">…</p>`);
+  thread.push({ role: 'user', parts: [{ text: q + '\n(짧게, 한국어 일반 문장으로 답해)' }] });
+  try {
+    const a = await gemini(thread, false);
+    thread.push({ role: 'model', parts: [{ text: a }] });
+    $('pend').outerHTML = `<p>${esc(a)}</p>`;
+  } catch (err) { thread.pop(); $('pend').outerHTML = `<p class="err">${esc(err.message)}</p>`; }
+}
+
+function tab(memo) {
+  $('tabMemo').setAttribute('aria-selected', memo); $('tabWords').setAttribute('aria-selected', !memo);
+  $('memoView').hidden = !memo; $('wordsView').hidden = memo;
+}
+
+$('memo').addEventListener('input', () => { book().memo = $('memo').value; save(); });
+$('ask').addEventListener('click', ask);
+$('direct').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); ask(); } });
+$('book').addEventListener('change', e => { S.cur = e.target.value; save(); renderBooks(); });
+$('tabMemo').addEventListener('click', () => tab(true));
+$('tabWords').addEventListener('click', () => tab(false));
+$('openSet').addEventListener('click', () => { $('key').value = S.key; $('model').value = S.model; $('setDlg').showModal(); });
+$('closeSet').addEventListener('click', () => $('setDlg').close());
+$('setForm').addEventListener('submit', () => { S.key = $('key').value.trim(); S.model = $('model').value.trim() || DEFAULT_MODEL; save(); });
+$('addBook').addEventListener('click', () => { $('bTitle').value = ''; $('bGenre').value = ''; $('bookDlg').showModal(); });
+$('closeBook').addEventListener('click', () => $('bookDlg').close());
+$('bookForm').addEventListener('submit', () => {
+  const id = 'b' + Date.now();
+  S.books.push({ id, title: $('bTitle').value.trim() || '제목 없음', genre: $('bGenre').value.trim(), memo: '', words: [] });
+  S.cur = id; save(); renderBooks();
+});
+$('copyWords').addEventListener('click', async () => {
+  const b = book();
+  const md = `| 단어 | 뜻 | 비유 | 뉘앙스 | 비슷한 말 | 날짜 |\n|---|---|---|---|---|---|\n` +
+    b.words.map(x => `| ${[x.word, x.meaning, x.analogy, x.nuance, x.similar, x.date].map(s => String(s ?? '').replace(/\|/g, '/').replace(/\n/g, ' ')).join(' | ')} |`).join('\n');
+  try { await navigator.clipboard.writeText(md); $('copyWords').textContent = '복사됨 ✓'; }
+  catch { $('copyWords').textContent = '복사 실패'; }
+  setTimeout(() => $('copyWords').textContent = '단어장 복사 (Notion 붙여넣기용)', 1500);
+});
+
+renderBooks();
+if (!S.key) $('setDlg').showModal();
+}
+</script>
+</body>
+</html>
