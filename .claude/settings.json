@@ -65,5 +65,8 @@
         "repo": "epoko77-ai/im-not-ai"
       }
     }
-  }
+  },
+  "enabledMcpjsonServers": [
+    "ScraplingServer"
+  ]
 }

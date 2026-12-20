@@ -29,13 +29,21 @@ The user will not remember tool names. Map plain requests to the tool below. Whe
 | Korean text reads machine-written; same meaning, human tone ("자연스럽게", "사람이 쓴 것처럼", "번역투") | `humanize-korean:humanize-korean` (worth it for longer text; skip for one or two sentences) | humanizer |
 | Same, for English text | `humanizer:humanizer` | |
 | What people said recently about a topic ("요즘 반응", "여론", "최근 이슈") | `last30days:last30days` | plain web search |
-| Page is blocked, needs JS rendering, or must be crawled ("긁어와", "크롤링") | Firecrawl connector or `firecrawl:firecrawl` (uses Firecrawl credits); `scrapling-official` when credits run out or on the user's machine | |
+| Read, crawl or extract from web pages ("긁어와", "크롤링", "이 사이트 정리") | Firecrawl or Scrapling MCP: pick by the crawling rules below | |
 | Turn a book or document folder into reusable knowledge ("이 책 학습", "문서를 스킬로") | `book-to-skill` | |
 | Too much code, review for bloat ("코드 줄여", "과한지 봐줘") | `ponytail:ponytail-review` / `ponytail:ponytail-audit` | |
 
+### Crawling: Firecrawl vs Scrapling
+Both are MCP servers: Firecrawl is the claude.ai connector (`mcp__Firecrawl__*`, uses credits); Scrapling is `ScraplingServer` in `.mcp.json` (free, runs where Claude runs; needs `pip install "scrapling[ai]"` and, for browser tools, `scrapling install`).
+- Use Firecrawl for: reading a few pages as markdown, crawling or mapping a whole site, schema-based field extraction, search plus scrape in one step, PDFs and office files.
+- Use Scrapling for: sites that block Firecrawl or sit behind Cloudflare (stealth browser), many repeated requests to the same site (no credit cost), multi-step sessions that keep cookies or a login, screenshots of the live page.
+- Fallback: if one returns a block, captcha or empty page, try the other once, then report. In cloud sessions Scrapling reaches only hosts the network allows; on a block, say so and suggest running it on the user's machine.
+- Before a Firecrawl job likely to cost many credits (a whole-site crawl, more than about 20 pages), say so in one line; prefer Scrapling when the same result is reachable.
+- Without the Scrapling MCP loaded, use the `scrapling-official` skill (Python library) instead.
+
 Common chains: new UI → ui-ux-pro-max, build, impeccable, then web-design-guidelines; new feature → superpowers brainstorming/plan, build, ponytail-review.
 
-Environment limits: in cloud sessions, `last30days` needs first-run setup and outbound access to Reddit/X/YouTube, and `scrapling-official` reaches only hosts the network allows. If blocked, say so and suggest running it on the user's own machine; do not substitute made-up results.
+Environment limits: in cloud sessions, `last30days` needs first-run setup and outbound access to Reddit/X/YouTube, and Scrapling reaches only hosts the network allows. If blocked, say so and suggest running it on the user's own machine; do not substitute made-up results.
 
 Always-on plugins (no need to invoke): superpowers (ask and plan before building, verify before done), ponytail (smallest working code), caveman (terse wording). Caveman must not drop the conclusion, evidence, or verification status from a reply.
 
