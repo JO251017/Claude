@@ -1,25 +1,20 @@
 {
   "enabledPlugins": {
     "superpowers@claude-plugins-official": true,
-    "unslop@heydamir": true,
     "ui-ux-pro-max@ui-ux-pro-max-skill": true,
     "diagram-design@diagram-design": true,
     "humanizer@humanizer": true,
     "last30days@last30days-skill": true,
     "ponytail@ponytail": true,
-    "caveman@caveman": true
+    "caveman@caveman": true,
+    "impeccable@impeccable": true,
+    "humanize-korean@im-not-ai": true
   },
   "extraKnownMarketplaces": {
     "claude-plugins-official": {
       "source": {
         "source": "github",
         "repo": "anthropics/claude-plugins-official"
-      }
-    },
-    "heydamir": {
-      "source": {
-        "source": "github",
-        "repo": "heydamir/unslop"
       }
     },
     "ui-ux-pro-max-skill": {
@@ -57,6 +52,21 @@
         "source": "github",
         "repo": "JuliusBrussee/caveman"
       }
+    },
+    "impeccable": {
+      "source": {
+        "source": "github",
+        "repo": "pbakaus/impeccable"
+      }
+    },
+    "im-not-ai": {
+      "source": {
+        "source": "github",
+        "repo": "epoko77-ai/im-not-ai"
+      }
     }
-  }
+  },
+  "enabledMcpjsonServers": [
+    "ScraplingServer"
+  ]
 }
