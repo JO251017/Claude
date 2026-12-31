@@ -14,6 +14,20 @@
       "skillPath": "skills/taste-skill/SKILL.md",
       "computedHash": ""
     },
+    "grill-me": {
+      "source": "mattpocock/skills",
+      "commit": "558baad362af1352fb24c7998d758ba15ed8d581",
+      "sourceType": "github",
+      "skillPath": "skills/productivity/grill-me/SKILL.md",
+      "computedHash": "caaf8b8de1684f96e26b28f3c29189db5c89cce4b73e1c93d86164f66ef88637"
+    },
+    "grilling": {
+      "source": "mattpocock/skills",
+      "commit": "558baad362af1352fb24c7998d758ba15ed8d581",
+      "sourceType": "github",
+      "skillPath": "skills/productivity/grilling/SKILL.md",
+      "computedHash": "f0596f6b01bf15857a2f237f1243cb70e38663d6bf44f13955c83fb0263ca5bb"
+    },
     "scrapling-official": {
       "source": "D4Vinci/Scrapling",
       "commit": "938867232230fb7b164fa97211497c204fa2e167",
