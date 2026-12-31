@@ -34,6 +34,14 @@
       "sourceType": "github",
       "skillPath": "agent-skill/Scrapling-Skill/SKILL.md",
       "computedHash": "ed11cfd7acb12eaf31a2335dfc19555697cffe6fcd7f021b20da31c699c14213"
+    },
+    "webapp-testing": {
+      "commit": "719bc4d770751e89b8937629f83a2f87bcdef070",
+      "computedHash": "48cd9a742a59250edec6db89cf081ef5465f365e2133f6d6c5e29c380b754b7d",
+      "installMode": "copy",
+      "skillPath": "skills/webapp-testing/SKILL.md",
+      "source": "anthropics/skills",
+      "sourceType": "github"
     }
   }
 }
