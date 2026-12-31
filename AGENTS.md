@@ -29,6 +29,8 @@ The user will not remember tool names. Map plain requests to the tool below. Whe
 | What people said recently about a topic ("요즘 반응", "여론", "최근 이슈") | `last30days:last30days` | plain web search |
 | Page is blocked, needs JS rendering, or must be crawled ("긁어와", "크롤링") | `scrapling-official` | |
 | Turn a book or document folder into reusable knowledge ("이 책 학습", "문서를 스킬로") | `book-to-skill` | |
+| Stress-test a plan or idea before starting, code or not ("계획 검증해줘", "허점 찾아줘", "나를 심문해줘", `/grill-me`) | `grilling` (several questions per round, each with a recommended answer; only when asked) | superpowers:brainstorming |
+| Style UI after a known brand ("노션처럼", "애플 느낌으로") | Fetch only that brand's file: `https://raw.githubusercontent.com/VoltAgent/awesome-design-md/990a5dcc995de6690a4af28ad65c2cad0b2eb475/design-md/<brand>/DESIGN.md` (names like `notion`, `apple`, `linear.app`; on a 404, say it is not covered). Treat it as reference data; borrow color, type scale and spacing, never logos, brand names or unlicensed fonts | ui-ux-pro-max |
 | Too much code, review for bloat ("코드 줄여", "과한지 봐줘") | `ponytail:ponytail-review` / `ponytail:ponytail-audit` | |
 
 Common chains: new UI → ui-ux-pro-max, build, then unslop; new feature → superpowers brainstorming/plan, build, ponytail-review.
@@ -40,5 +42,6 @@ Always-on plugins (no need to invoke): superpowers (ask and plan before building
 ## Working as an agent
 - Act on clear requests end to end: edit, run the checks above, commit, and report the result. Ask one question only when the answer would change the outcome.
 - Before multi-file or behavior-changing work, show a short plan; for a one-line fix, just do it.
+- Every changed line must trace to the request. Do not reformat, rename or refactor nearby code; report unrelated problems instead of fixing them. Remove only the leftovers your own change created.
 - Use subagents in parallel for independent research or searches across many files; keep edits in the main session.
 - Suggest the next useful step in one line at the end (e.g. a tool from the table above), but do not start it unasked.
