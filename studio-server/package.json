@@ -1,0 +1,9 @@
+{
+  "name": "photostudio-server",
+  "version": "0.2.0",
+  "private": true,
+  "description": "포토스튜디오 운영관리 서버 (의존성 없음)",
+  "main": "server.js",
+  "scripts": { "start": "node server.js" },
+  "engines": { "node": ">=22.13" }
+}
